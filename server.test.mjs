@@ -21,7 +21,7 @@ async function host(t, options) {
 
 test('Express key-free flow owns its case and permits only separately approved local retention', async t => {
   const request = await host(t, { env: {} });
-  assert.deepEqual((await request('config')).data, { contextual: false, sarvam: false, vision: false, release: 'RC6' });
+  assert.deepEqual((await request('config')).data, { contextual: false, sarvam: false, vision: false, release: 'RC7' });
   assert.equal((await request('converse', { text: 'electricity bill' })).status, 401);
   const session = await request('session', { cloud: false });
   assert.equal(session.cache, 'no-store');
@@ -59,7 +59,7 @@ test('express passes authorised multilingual inputs to injected provider adapter
       assert.equal(language, 'unknown');
       assert.ok(buffer.length);
       recorded++;
-      return { available: true, text: 'बिजली का बिल ज़्यादा है' };
+      return { available: true, text: 'पिछले महीने का बिजली बिल 400 था, इस महीने का बिल 1800 है' };
     },
     textToSpeech: async (text, { language }) => {
       assert.equal(language, 'hi-IN');
@@ -102,4 +102,52 @@ test('express passes authorised multilingual inputs to injected provider adapter
   const approved = await request('document/approve', { version: 2, sequence: 3, approval: proposal.data.approval, slot: 'current' }, { id });
   assert.equal(approved.status, 200);
   assert.equal(approved.data.evidence.bill_current.source, 'document_readback_confirmed');
+});
+
+test('TTS started for an earlier reply is rejected when the session advances', async t => {
+  let release;
+  let notice;
+  const started = new Promise(resolve => { notice = resolve; });
+  const blocked = new Promise(resolve => { release = resolve; });
+  const request = await host(t, {
+    env: { SARVAM_API_KEY: 'fixture' },
+    textToSpeech: async () => {
+      notice();
+      await blocked;
+      return { available: true, audio: 'UklGRg==' };
+    }
+  });
+  const { data: { id } } = await request('session', { cloud: true });
+  const stale = request('tts', { version: 0 }, { id });
+  await started;
+  try {
+    const next = await request('converse', { version: 0, sequence: 1, text: 'Electricity bill' }, { id });
+    assert.equal(next.status, 200);
+  } finally { release(); }
+  const response = await stale;
+  assert.equal(response.status, 409);
+  assert.equal(response.data.error, 'stale_version');
+  assert.equal(response.data.audio, undefined);
+});
+
+test('audition requires cloud consent and synthesizes a fixed synthetic Telugu phrase', async t => {
+  const request = await host(t, {
+    env: { SARVAM_API_KEY: 'fixture' },
+    textToSpeech: async (text, options) => {
+      assert.match(text, /పెన్షన్/);
+      assert.equal(options.language, 'te-IN');
+      assert.equal(options.model, 'bulbul:v4-flash');
+      assert.equal(options.speaker, 'pooja_te_conversation');
+      assert.equal(options.fallback, null);
+      assert.equal(options.preprocess, true);
+      return { available: true, audio: 'UklGRg==' };
+    }
+  });
+  const { data: { id: local } } = await request('session', { cloud: false });
+  const choice = { voice: 'pooja', pace: 0.95, preprocess: true };
+  assert.equal((await request('tts/audition', choice, { id: local })).status, 403);
+  const { data: { id } } = await request('session', { cloud: true });
+  const result = await request('tts/audition', choice, { id });
+  assert.equal(result.status, 200);
+  assert.equal(result.data.stage.state, 'ok');
 });

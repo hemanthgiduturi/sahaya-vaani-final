@@ -35,19 +35,38 @@
       <option value="unknown">Detect language (Sarvam)</option>
       <option value="te-IN">తెలుగు</option><option value="hi-IN">हिन्दी</option><option value="en-IN">English</option>
     </select></label>
-    <p id="providers" class="small"></p>
     <form id="assist">
       <label>Assisted text <input id="typed" autocomplete="off" maxlength="1500"></label>
       <button>Send</button>
     </form>
     <p id="drawerReply" aria-live="polite"></p>
-    <pre id="fields"></pre>
+    <dl id="fields"></dl>
     <button id="review">Read last reply</button>
     <button id="print" disabled>Print bilingual draft</button>
     <button id="save" disabled>Review before saving</button>
     <button id="restore" disabled>View saved copy</button>
     <button id="newCase">Start a new case</button>
     <button id="erase">Delete session and saved copy</button>
+    <details id="advanced">
+      <summary>Advanced voice diagnostics</summary>
+      <p id="providers" class="small"></p>
+      <label>Listening pause <select id="endpoint">
+        <option value="1800">1.8 seconds (default)</option>
+        <option value="2400">2.4 seconds (longer pauses)</option>
+        <option value="500">0.5 seconds (experiment)</option>
+      </select></label>
+      <p class="small">Automatic spoken turns only in the timing summary. Measurements stay here until you export them or reload.</p>
+      <pre id="voiceTiming" tabindex="0"></pre>
+      <button id="clearTiming">Reset timing</button>
+      <button id="exportTiming">Export timings</button>
+      <h3>Telugu voice comparison</h3>
+      <p id="auditionSample" lang="te"></p>
+      <label>Voice <select id="auditionVoice"></select></label>
+      <label>Pace <select id="auditionPace"><option>0.90</option><option selected>0.95</option><option>1.00</option></select></label>
+      <label><input id="auditionPreprocess" type="checkbox"> Use provider text preprocessing</label>
+      <button id="auditionPlay" disabled>Play synthetic sample</button>
+      <p id="auditionStatus" role="status"></p>
+    </details>
     <p class="small">Draft assistance. No official submissions. Use synthetic case details and documents.</p>
   </dialog>
   <dialog id="consent">

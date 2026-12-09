@@ -1,3 +1,4 @@
+import { httpFailure, ProviderFailure, providerFailure } from './provider-status.mjs';
 import {redact,updateCase,createCase,nextQuestion,recommend,confirmCase,prepareDraft,knowledge} from './engine.mjs';
 export const questions={pensionType:'మీది ఏ రకం పెన్షన్? వృద్ధాప్యమా, వితంతువా, దివ్యాంగుల పెన్షనా? తెలియకపోతే తెలియదు అనండి.',missedMonths:'ఎన్ని నెలలుగా పెన్షన్ రాలేదు?',previousPayment:'అంతకు ముందు పెన్షన్ వచ్చిందా?',notice:'పెన్షన్ గురించి ఏదైనా నోటీసు ఇచ్చారా?',noticeInstruction:'ఆ నోటీసులో కార్యాలయానికి వెళ్లమన్నారా? లేక వివరాలు అడగమన్నారా? తెలియకపోతే తెలియదు అనండి.',instructionOffice:'ఏ కార్యాలయం? సచివాలయమా, బ్యాంకా?',preference:'ఫోన్ ద్వారా సహాయం కావాలా, కార్యాలయానికి వెళ్లాలనుకుంటున్నారా?'};
 const unsure=/తెలియదు|తెలీదు|don't know|dont know|unknown|teliyadu|theliyadu/i;
@@ -46,27 +47,49 @@ export async function stt(buffer, mime, {
     const response = await fetcher('https://api.sarvam.ai/speech-to-text', {
       method: 'POST', headers: { 'api-subscription-key': key }, body: form, signal: providerSignal(signal, timeout)
     });
-    if (!response.ok) throw Error('provider unavailable');
+    if (!response.ok) throw httpFailure(response.status);
     const output = await response.json();
     return { available: true, text: redact(output.transcript || '').slice(0,1500),
       ...(output.language_code ? { language: output.language_code } : {}) };
+  } catch (error) {
+    throw providerFailure(error, signal);
   } finally {
     buffer.fill(0);
   }
 }
 
 export async function tts(text, {
-  key=process.env.SARVAM_API_KEY, fetcher=fetch, language='te-IN', signal, timeout=8500
+  key=process.env.SARVAM_API_KEY, fetcher=fetch, language='te-IN', signal, timeout=11000,
+  model='bulbul:v3', speaker=model === 'bulbul:v3' ? (process.env.SARVAM_SPEAKER || 'priya') : undefined, pace=0.95, preprocess=false, fallback=null
 }={}) {
   if (!key) return { available: false };
-  const response = await fetcher('https://api.sarvam.ai/text-to-speech', {
-    method: 'POST',
-    headers: { 'api-subscription-key': key, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text: redact(text).slice(0,2400), language_code: language,
-      model: 'bulbul:v3', pace: 0.95, speaker: process.env.SARVAM_SPEAKER || 'priya' }),
-    signal: providerSignal(signal, timeout)
-  });
-  if (!response.ok) throw Error('provider unavailable');
-  const data = await response.json();
-  return data.audios?.[0] ? { available: true, audio: data.audios[0] } : { available: false };
+  const budget = providerSignal(signal, timeout);
+  async function synth(voice, deadline) {
+    try {
+      const response = await fetcher('https://api.sarvam.ai/text-to-speech', {
+        method: 'POST',
+        headers: { 'api-subscription-key': key, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: redact(text).slice(0,2400), language_code: language,
+          model: voice.model, ...(voice.speaker ? { speaker: voice.speaker } : {}), pace,
+          enable_preprocessing: preprocess, output_audio_codec: 'wav' }),
+        signal: deadline
+      });
+      if (!response.ok) throw httpFailure(response.status);
+      const data = await response.json();
+      const audio = data.audios?.[0];
+      if (typeof audio !== 'string' || !audio || audio.length > 3000000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(audio)) {
+        throw new ProviderFailure('invalid_audio');
+      }
+      return { available: true, audio, model: voice.model, speaker: voice.speaker || 'provider_default' };
+    } catch (error) {
+      throw providerFailure(error, signal);
+    }
+  }
+  if (!fallback) return synth({ model, speaker }, budget);
+  try {
+    return await synth({ model, speaker }, AbortSignal.any([budget, AbortSignal.timeout(Math.min(6500, timeout))]));
+  } catch (error) {
+    if (budget.aborted || ['provider_auth', 'provider_rate'].includes(error.code)) throw error;
+    return { ...await synth(fallback, budget), fallbackFrom: model, fallbackReason: error.code };
+  }
 }

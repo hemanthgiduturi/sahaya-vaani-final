@@ -11,7 +11,7 @@ export class VoiceError extends Error {
   constructor(code) { super(code); this.code = code; }
 }
 
-function collectAudio(stream, signal) {
+function collectAudio(stream, signal, endpointMs) {
   return new Promise((resolve, reject) => {
     const context = new AudioContext();
     const recorder = new MediaRecorder(stream);
@@ -39,8 +39,10 @@ function collectAudio(stream, signal) {
     signal.addEventListener('abort', cancel, { once: true });
     recorder.ondataavailable = event => { if (event.data.size) pieces.push(event.data); };
     recorder.onerror = () => finish(new VoiceError('capture'));
-    recorder.onstop = () => finish(null, voicedFrames >= 2
-      ? new Blob(pieces, { type: recorder.mimeType.split(';')[0] || 'audio/webm' }) : null);
+    recorder.onstop = () => finish(null, voicedFrames >= 2 ? {
+      blob: new Blob(pieces, { type: recorder.mimeType.split(';')[0] || 'audio/webm' }),
+      speechEnd: lastVoice
+    } : null);
     try {
       signal.throwIfAborted();
       recorder.start();
@@ -50,7 +52,7 @@ function collectAudio(stream, signal) {
         meter.getFloatTimeDomainData(samples);
         const rms = Math.sqrt(samples.reduce((sum, sample) => sum + sample * sample, 0) / samples.length);
         if (rms > 0.015) { lastVoice = time; voicedFrames++; }
-        if (time - started >= 15000 || (voicedFrames >= 2 && time - lastVoice >= 1800) ||
+        if (time - started >= 20000 || (voicedFrames >= 2 && time - lastVoice >= endpointMs) ||
             (voicedFrames < 2 && time - started >= 10000)) recorder.stop();
         if (recorder.state === 'inactive') clearInterval(interval);
       }, 100);
@@ -58,7 +60,7 @@ function collectAudio(stream, signal) {
   });
 }
 
-export async function captureAudio(signal) {
+export async function captureAudio(signal, endpointMs = 1800) {
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder || !window.AudioContext) {
     throw new VoiceError('capture_unsupported');
   }
@@ -67,7 +69,7 @@ export async function captureAudio(signal) {
   });
   try {
     signal.throwIfAborted();
-    return await collectAudio(stream, signal);
+    return await collectAudio(stream, signal, endpointMs);
   } finally {
     stream.getTracks().forEach(track => track.stop());
   }
@@ -104,28 +106,94 @@ export function captureBrowser(language, signal) {
   });
 }
 
-export function playAudio(data, signal) {
+let playbackContext;
+
+// Run this in the actual tap event, before fetching or awaiting anything.
+export function unlockAudio() {
+  try {
+    playbackContext ??= new AudioContext();
+    if (playbackContext.state !== 'running') playbackContext.resume().catch(() => {});
+  } catch {}
+}
+
+function mediaFailure(error) {
+  return new VoiceError(error?.name === 'NotAllowedError' ? 'autoplay_blocked' :
+    error?.name === 'NotSupportedError' ? 'audio_decode' : 'playback_failed');
+}
+
+async function webAudio(context, data, signal, onStart, onEnd) {
+  let decoded;
+  try { decoded = await context.decodeAudioData(Uint8Array.from(atob(data), ch => ch.charCodeAt(0)).buffer); }
+  catch { throw new VoiceError('audio_decode'); }
+  signal.throwIfAborted();
+  if (context.state !== 'running') throw new VoiceError('autoplay_blocked');
   return new Promise((resolve, reject) => {
-    const audio = new Audio('data:audio/wav;base64,' + data);
-    const timer = setTimeout(() => finish(new VoiceError('playback')), 30000);
+    const source = context.createBufferSource();
+    source.buffer = decoded;
+    source.connect(context.destination);
+    const timer = setTimeout(() => finish(new VoiceError('playback_timeout')), 30000);
     function finish(error) {
       clearTimeout(timer);
       signal.removeEventListener('abort', cancel);
-      audio.onended = audio.onerror = null;
-      audio.pause();
-      if (error) reject(error);
-      else resolve();
+      source.onended = null;
+      source.disconnect();
+      if (error) {
+        try { source.stop(); } catch {}
+        reject(error);
+      } else {
+        onEnd();
+        resolve();
+      }
     }
     const cancel = () => finish(signal.reason);
     signal.addEventListener('abort', cancel, { once: true });
-    audio.onended = () => finish();
-    audio.onerror = () => finish(new VoiceError('playback'));
-    if (signal.aborted) return cancel();
-    audio.play().catch(finish);
+    source.onended = () => finish();
+    try {
+      source.start();
+      onStart();
+    } catch (error) { finish(mediaFailure(error)); }
   });
 }
 
-export function speakDevice(text, language, signal, allowBrowser) {
+export async function playAudio(data, signal, { onStart = () => {}, onEnd = () => {} } = {}) {
+  let started = false;
+  const start = () => {
+    if (started) return;
+    started = true;
+    onStart();
+  };
+  if (playbackContext?.state === 'running') {
+    try { return await webAudio(playbackContext, data, signal, start, onEnd); }
+    catch (error) {
+      signal.throwIfAborted();
+      if (started) throw error;
+    }
+  }
+  return new Promise((resolve, reject) => {
+    const audio = new Audio('data:audio/wav;base64,' + data);
+    const timer = setTimeout(() => finish(new VoiceError('playback_timeout')), 30000);
+    let done = false;
+    function finish(error) {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      signal.removeEventListener('abort', cancel);
+      audio.onended = audio.onerror = audio.onplaying = null;
+      audio.pause();
+      if (error) reject(error);
+      else { onEnd(); resolve(); }
+    }
+    const cancel = () => finish(signal.reason);
+    signal.addEventListener('abort', cancel, { once: true });
+    audio.onplaying = start;
+    audio.onended = () => finish();
+    audio.onerror = () => finish(new VoiceError('audio_decode'));
+    if (signal.aborted) return cancel();
+    audio.play().catch(error => finish(mediaFailure(error)));
+  });
+}
+
+export function speakDevice(text, language, signal, allowBrowser, { onStart = () => {}, onEnd = () => {} } = {}) {
   const synth = window.speechSynthesis;
   if (!synth || !window.SpeechSynthesisUtterance) return Promise.resolve(false);
   const voices = synth.getVoices();
@@ -140,7 +208,7 @@ export function speakDevice(text, language, signal, allowBrowser) {
     function finish(success, cancelSpeech = false) {
       clearTimeout(timer);
       signal.removeEventListener('abort', cancel);
-      utterance.onend = utterance.onerror = null;
+      utterance.onend = utterance.onerror = utterance.onstart = null;
       if (cancelSpeech) synth.cancel();
       resolve(success);
     }
@@ -150,7 +218,8 @@ export function speakDevice(text, language, signal, allowBrowser) {
     };
     signal.addEventListener('abort', cancel, { once: true });
     if (signal.aborted) return cancel();
-    utterance.onend = () => finish(true);
+    utterance.onstart = onStart;
+    utterance.onend = () => { onEnd(); finish(true); };
     utterance.onerror = () => finish(false);
     synth.speak(utterance);
   });

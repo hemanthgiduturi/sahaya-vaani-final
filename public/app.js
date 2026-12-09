@@ -1,4 +1,5 @@
-import { captureAudio, captureBrowser, looksLikeEcho, normalizeSpeech, playAudio, speakDevice, VoiceError } from './voice.js';
+import { createDiagnostics, voiceErrorCode } from './diagnostics.js';
+import { captureAudio, captureBrowser, looksLikeEcho, normalizeSpeech, playAudio, speakDevice, unlockAudio, VoiceError } from './voice.js';
 
 const $ = id => document.getElementById(id);
 const savedKey = 'sahaya-vaani-rc6-saved-case';
@@ -20,6 +21,8 @@ let inputProvider = '—';
 let savedView = null;
 let approval = null;
 let refreshAfterNetwork = false;
+let cachedAudio = null;
+const diagnostics = createDiagnostics();
 
 const localized = {
   greet: ['నమస్కారం! మీకు ఏం సహాయం కావాలి?', 'नमस्कार! मैं आपकी क्या मदद करूँ?', 'Hello! How can I help?'],
@@ -61,13 +64,78 @@ function render() {
   $('mode').textContent = currentMode === 'contextual' ? 'Contextual model · civic guidance checked by the application'
     : 'Limited assistance · live contextual model inactive for this turn';
   $('providers').textContent = `Input: ${inputProvider} · Output: ${outputProvider}`;
-  $('fields').textContent = JSON.stringify({
-    revision: view.revision, facts: view.facts, evidence: view.evidence, assessment: view.assessment,
-    route: view.route, ...(savedView ? { savedCopy: savedView } : {})
-  }, null, 2);
+  renderCase();
+  renderDiagnostics();
+  $('auditionPlay').disabled = voiceMode !== 'cloud' || !session || !config.sarvam;
   $('print').disabled = !view.draft;
   $('save').disabled = !view.workflow;
   $('restore').disabled = !readSaved();
+  $('restore').textContent = savedView ? 'Back to active case' : 'View saved copy';
+}
+
+const caseLabels = {
+  previousAmount: 'Previous bill', currentAmount: 'Current bill', previousUnits: 'Previous units',
+  currentUnits: 'Current units', previousDays: 'Previous billing days', currentDays: 'Current billing days',
+  previousArrears: 'Previous arrears', currentArrears: 'Current arrears', previousOtherCharges: 'Previous other charges',
+  currentOtherCharges: 'Current other charges', pensionType: 'Pension type', missedMonths: 'Months missed',
+  previousPayment: 'Previous payment', notice: 'Notice', noticeInstruction: 'Notice instruction',
+  instructionOffice: 'Office named on notice', preference: 'Preferred next step', documentSummary: 'Notice details'
+};
+
+function renderCase() {
+  const snapshot = savedView || view;
+  const nodes = [];
+  function row(label, value) {
+    if (value == null) return;
+    const title = document.createElement('dt');
+    const details = document.createElement('dd');
+    title.textContent = label;
+    details.textContent = String(value).replaceAll('_',' ');
+    nodes.push(title, details);
+  }
+  if (savedView) row('View', 'Saved copy');
+  for (const [key, title] of Object.entries(caseLabels)) {
+    const value = snapshot.assessment?.values[key] ?? snapshot.facts?.[key];
+    const currency = /(?:Amount|Arrears|Charges)$/.test(key);
+    const source = snapshot.assessment?.conflicts.includes(key) ? ' · check against the document' : '';
+    if (value != null) row(title, (currency ? '₹' : '') + value + source);
+  }
+  if (snapshot.assessment?.amountDelta != null) {
+    const delta = snapshot.assessment.amountDelta;
+    row('Bill difference', delta < 0 ? '₹' + -delta + ' less' : '₹' + delta);
+  }
+  if (snapshot.route && snapshot.route !== 'collect_information') row('Next step', snapshot.route);
+  $('fields').replaceChildren(...nodes);
+}
+
+function renderDiagnostics() {
+  const report = diagnostics.report();
+  const summary = Object.entries(report.summary).map(([name, stage]) =>
+    `${name}: ${stage.succeeded}/${stage.attempted} timed successes, ${stage.failed} failed, ${stage.cancelled} cancelled · median ${stage.medianMs ?? '—'} ms · slowest ${stage.slowestMs ?? '—'} ms`);
+  const recent = report.turns.slice(-5).reverse().map(turn => {
+    const status = ['stt','model','tts','playback','firstAudio'].flatMap(name => {
+      const stage = turn[name];
+      return stage ? [`${name} ${stage.state}${stage.error ? ' (' + stage.error + ')' : ''}${stage.ms === undefined ? '' : ' ' + stage.ms + ' ms'}`] : [];
+    });
+    return `#${turn.id} ${turn.kind}: ${status.join(' · ')}`;
+  });
+  $('voiceTiming').textContent = [...summary, '', ...recent].join('\n');
+}
+
+function playbackEvents(trace, speechEnd) {
+  let started;
+  return {
+    onStart() {
+      started = performance.now();
+      diagnostics.mark(trace, 'playback', { state: 'started' });
+      if (speechEnd != null) diagnostics.mark(trace, 'firstAudio', { state: 'ok', ms: started - speechEnd });
+      renderDiagnostics();
+    },
+    onEnd() {
+      diagnostics.mark(trace, 'playback', { state: 'ok', ms: performance.now() - started });
+      renderDiagnostics();
+    }
+  };
 }
 
 async function api(path, data, { signal, headers = {}, id = session } = {}) {
@@ -135,7 +203,7 @@ async function mutate(path, data, signal) {
   }
 }
 
-async function speak(text, signal, { version, lang = language(), cue = false } = {}) {
+async function speak(text, signal, { version, lang = language(), cue = false, trace, speechEnd } = {}) {
   if (!text) return;
   signal.throwIfAborted();
   $('reply').textContent = text;
@@ -145,42 +213,105 @@ async function speak(text, signal, { version, lang = language(), cue = false } =
   if (voiceMode === 'text' && !cue) return;
   status('speaking', 'speaking');
   outputProvider = 'Unavailable';
+  const events = playbackEvents(trace, speechEnd);
   if (voiceMode === 'cloud' && config.sarvam && version !== undefined) {
+    const started = performance.now();
+    const previous = cachedAudio?.session === session && cachedAudio.version === version ? cachedAudio.result : null;
+    let result;
     try {
-      const result = await api('tts', { version }, { signal });
-      if (result.audio) {
-        await playAudio(result.audio, signal);
-        outputProvider = 'Sarvam Bulbul';
+      result = previous || await api('tts', { version }, { signal });
+      signal.throwIfAborted();
+      if (!result.audio) throw new VoiceError('invalid_audio');
+      if (!previous) cachedAudio = { session, version, result };
+      diagnostics.mark(trace, 'tts', previous ? { state: 'skipped' } : {
+        ...(result.stage || { state: 'ok', ms: performance.now() - started }),
+        ...(result.fallbackReason ? { error: result.fallbackReason } : {})
+      });
+    } catch (error) {
+      const code = voiceErrorCode(error, signal);
+      diagnostics.mark(trace, 'tts', error.stage || {
+        state: code === 'cancelled' ? 'cancelled' : 'failed', error: code, ms: performance.now() - started
+      });
+      if (signal.aborted) diagnostics.mark(trace, 'firstAudio', { state: 'cancelled', error: code });
+      renderDiagnostics();
+      signal.throwIfAborted();
+      if (code === 'stale_version' || code === 'no_reply') {
+        diagnostics.mark(trace, 'firstAudio', { state: 'cancelled', error: code });
+        status('paused', 'ready');
+        renderDiagnostics();
+        return;
       }
-    } catch { signal.throwIfAborted(); }
+    }
+    if (result?.audio) {
+      try {
+        await playAudio(result.audio, signal, events);
+        outputProvider = 'Sarvam Bulbul' + (result.model ? ' · ' + result.model : '') +
+          (result.fallbackFrom ? ' (fallback)' : '');
+      } catch (error) {
+        const code = voiceErrorCode(error, signal);
+        diagnostics.mark(trace, 'playback', { state: code === 'cancelled' ? 'cancelled' : 'failed', error: code });
+        if (signal.aborted && trace?.firstAudio?.state !== 'ok') {
+          diagnostics.mark(trace, 'firstAudio', { state: 'cancelled', error: code });
+        }
+        renderDiagnostics();
+        signal.throwIfAborted();
+      }
+    }
   }
   if (outputProvider === 'Unavailable') {
-    const spoken = await speakDevice(text, lang, signal, voiceMode === 'browser');
+    const spoken = await speakDevice(text, lang, signal, voiceMode === 'browser', events);
     if (spoken) outputProvider = voiceMode === 'browser' ? 'Browser speech synthesis' : 'On-device speech synthesis';
   }
   signal.throwIfAborted();
-  lastPlayed = text;
-  playbackEnded = performance.now();
+  if (outputProvider !== 'Unavailable') {
+    lastPlayed = text;
+    playbackEnded = performance.now();
+  } else {
+    if (!trace?.playback) diagnostics.mark(trace, 'playback', { state: 'failed', error: 'playback_failed' });
+    if (speechEnd != null && trace?.firstAudio?.state !== 'ok') {
+      diagnostics.mark(trace, 'firstAudio', { state: 'failed', error: trace?.playback?.error || trace?.tts?.error || 'playback_failed' });
+    }
+    if (trace?.kind === 'automatic') active = false;
+    status('paused', 'noVoice');
+  }
   render();
-  if (outputProvider === 'Unavailable') status('paused', 'noVoice');
 }
 
 async function hear(signal) {
   if (voiceMode === 'cloud' && config.sarvam) {
-    const sound = await captureAudio(signal);
-    if (!sound) return '';
-    const body = new FormData();
-    body.append('file', sound, 'turn');
-    const recognized = await api('stt', body, { signal, headers: {
-      'X-Sahaya-Consent': 'speech', 'X-Sahaya-Language': $('language').value
-    } });
-    if (!recognized.available) throw new VoiceError('stt_unavailable');
-    inputProvider = 'Sarvam Saaras';
-    return recognized.text || '';
+    const endpoint = Number($('endpoint').value);
+    const capture = await captureAudio(signal, endpoint);
+    if (!capture) return {};
+    const trace = diagnostics.begin('automatic', endpoint);
+    const started = performance.now();
+    try {
+      const body = new FormData();
+      body.append('file', capture.blob, 'turn');
+      const recognized = await api('stt', body, { signal, headers: {
+        'X-Sahaya-Consent': 'speech', 'X-Sahaya-Language': $('language').value
+      } });
+      signal.throwIfAborted();
+      if (!recognized.text?.trim()) {
+        diagnostics.mark(trace, 'stt', { state: 'failed', error: 'no_speech', ms: performance.now() - started });
+        diagnostics.mark(trace, 'firstAudio', { state: 'failed', error: 'no_speech' });
+        renderDiagnostics();
+        return {};
+      }
+      diagnostics.mark(trace, 'stt', recognized.stage || { state: 'ok', ms: performance.now() - started });
+      inputProvider = 'Sarvam Saaras';
+      return { text: recognized.text, trace, speechEnd: capture.speechEnd };
+    } catch (error) {
+      const code = voiceErrorCode(error, signal);
+      const state = code === 'cancelled' ? 'cancelled' : 'failed';
+      diagnostics.mark(trace, 'stt', error.stage || { state, error: code, ms: performance.now() - started });
+      diagnostics.mark(trace, 'firstAudio', { state, error: code });
+      renderDiagnostics();
+      throw error;
+    }
   }
   if (voiceMode === 'browser') {
     inputProvider = 'Browser speech recognition';
-    return captureBrowser($('language').value === 'unknown' ? language() : $('language').value, signal);
+    return { text: await captureBrowser($('language').value === 'unknown' ? language() : $('language').value, signal) };
   }
   throw new VoiceError('capture_unsupported');
 }
@@ -208,7 +339,7 @@ const commands = {
   resume: /^(?:resume|continue|కొనసాగించండి|जारी रखें)$/iu
 };
 
-async function doTurn(text, signal) {
+async function doTurn(text, signal, { trace, speechEnd } = {}) {
   const command = normalizeSpeech(text);
   if (commands.stop.test(command)) {
     active = false;
@@ -227,22 +358,35 @@ async function doTurn(text, signal) {
   }
 
   status('processing', 'thinking');
-  const result = await mutate('converse', { text }, signal);
-  lastReply = result;
+  let result;
+  try { result = await mutate('converse', { text }, signal); }
+  catch (error) {
+    const code = voiceErrorCode(error, signal);
+    const state = code === 'cancelled' ? 'cancelled' : 'failed';
+    diagnostics.mark(trace, 'model', { state, error: code });
+    diagnostics.mark(trace, 'firstAudio', { state, error: code });
+    renderDiagnostics();
+    throw error;
+  }
+  diagnostics.mark(trace, 'model', result.modelStage || { state: 'skipped' });
+  if (!result.reply) diagnostics.mark(trace, 'firstAudio', { state: 'skipped' });
+  if (result.reply) lastReply = result;
   if (result.degraded) {
     $('mode').textContent = message('limited');
     await speak(message('limited'), signal, { cue: true });
   }
-  await speak(result.reply, signal, { version: result.version, lang: result.language });
+  await speak(result.reply, signal, { version: result.version, lang: result.language, trace, speechEnd });
 }
 
 async function listen(signal) {
   let silence = 0;
   while (active && !signal.aborted && navigator.onLine && !document.hidden) {
     status('listening', 'listening');
-    const text = await hear(signal);
+    const captured = await hear(signal);
+    const { text, trace } = captured;
     signal.throwIfAborted();
     if (!text || (lastPlayed && looksLikeEcho(text, lastPlayed, performance.now() - playbackEnded))) {
+      if (trace) diagnostics.mark(trace, 'firstAudio', { state: 'skipped' });
       if (++silence >= 2) {
         active = false;
         await speak(message('silent'), signal, { cue: true });
@@ -251,7 +395,7 @@ async function listen(signal) {
       }
     } else {
       silence = 0;
-      await doTurn(text, signal);
+      await doTurn(text, signal, captured);
     }
     if (active && !signal.aborted) {
       await new Promise(resolve => {
@@ -285,13 +429,14 @@ async function begin(mode) {
     return;
   }
   active = true;
-  await run(async signal => {
-    await speak(result.greeting || message('greet'), signal, { version: result.version, lang: result.language });
+  run(async signal => {
+    await speak(result.greeting || message('greet'), signal, { version: result.version, lang: result.language, trace: diagnostics.begin('greeting') });
     await listen(signal);
   });
 }
 
 function resume() {
+  unlockAudio();
   if (!session) return open($('consent'));
   if (voiceMode === 'text' || (voiceMode === 'cloud' && !config.sarvam)) {
     open($('drawer'));
@@ -303,12 +448,19 @@ function resume() {
   run(async signal => { await sync; await listen(signal); });
 }
 
-const buttonStart = mode => async event => {
-  event.currentTarget.disabled = true;
-  const button = event.currentTarget;
+let starting = false;
+const buttonStart = mode => async () => {
+  if (starting) return;
+  starting = true;
+  if (mode !== 'text') unlockAudio();
+  const choices = ['allowCloud', 'allowBrowser', 'allowText'].map($);
+  choices.forEach(button => { button.disabled = true; });
   try { await begin(mode); }
   catch { $('consent').close(); status('paused', 'retry'); }
-  finally { button.disabled = false; }
+  finally {
+    choices.forEach(button => { button.disabled = false; });
+    starting = false;
+  }
 };
 
 $('allowCloud').onclick = buttonStart('cloud');
@@ -335,9 +487,10 @@ $('assist').onsubmit = event => {
   });
 };
 $('review').onclick = () => {
+  unlockAudio();
   stopWork();
   if (lastReply) run(signal => speak(lastReply.reply, signal, {
-    version: lastReply.version === view.version ? lastReply.version : undefined, lang: lastReply.language
+    version: lastReply.version === view.version ? lastReply.version : undefined, lang: lastReply.language, trace: diagnostics.begin('manual')
   }));
 };
 
@@ -430,12 +583,13 @@ function readSaved() {
   catch { return null; }
 }
 
-$('restore').onclick = () => { savedView = readSaved(); render(); };
+$('restore').onclick = () => { savedView = savedView ? null : readSaved(); render(); };
 async function closeSession() {
   const id = session;
   stopWork();
   await sync;
   session = null;
+  cachedAudio = null;
   view = {};
   lastReply = null;
   $('drawerReply').textContent = '';
@@ -492,7 +646,54 @@ window.addEventListener('online', () => {
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden) stopWork(); });
 
+$('clearTiming').onclick = () => { diagnostics.clear(); renderDiagnostics(); };
+$('exportTiming').onclick = () => {
+  const bytes = new Blob([JSON.stringify({ release: 'RC7', ...diagnostics.report() }, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(bytes);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'Sahaya_Vaani_RC7_voice_timings.json';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+$('auditionPlay').onclick = () => {
+  unlockAudio();
+  stopWork();
+  run(async signal => {
+    const trace = diagnostics.begin('audition');
+    const button = $('auditionPlay');
+    button.disabled = true;
+    $('auditionStatus').textContent = 'Preparing the sample…';
+    const started = performance.now();
+    try {
+      const result = await api('tts/audition', { voice: $('auditionVoice').value,
+        pace: Number($('auditionPace').value), preprocess: $('auditionPreprocess').checked }, { signal });
+      if (!result.audio) throw new VoiceError('invalid_audio');
+      diagnostics.mark(trace, 'tts', result.stage || { state: 'ok', ms: performance.now() - started });
+      await playAudio(result.audio, signal, playbackEvents(trace));
+      $('auditionStatus').textContent = 'Played ' + result.speaker + ' · ' + result.model;
+    } catch (error) {
+      const code = voiceErrorCode(error, signal);
+      diagnostics.mark(trace, trace.tts?.state === 'ok' ? 'playback' : 'tts', error.stage || {
+        state: code === 'cancelled' ? 'cancelled' : 'failed', error: code
+      });
+      $('auditionStatus').textContent = 'Sample unavailable · ' + code.replaceAll('_', ' ');
+    } finally {
+      render();
+    }
+  });
+};
+
 try { config = await api('config', undefined, { id: null }); } catch { status('paused', 'retry'); }
+api('voice-catalog', undefined, { id: null }).then(catalog => {
+  $('auditionSample').textContent = catalog.sample;
+  for (const [id, voice] of Object.entries(catalog.voices)) {
+    const option = document.createElement('option');
+    option.value = id;
+    option.textContent = voice.label;
+    $('auditionVoice').append(option);
+  }
+}).catch(() => {});
 $('allowCloud').hidden = !config.contextual && !config.sarvam;
 render();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});

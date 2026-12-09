@@ -22,7 +22,7 @@ with subprocess.Popen(["node", "server.mjs"], env=env) as server:
             except OSError:
                 time.sleep(0.1)
         else:
-            raise RuntimeError("RC6 HTTP server failed to start")
+            raise RuntimeError("HTTP server failed to start")
 
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(
@@ -45,9 +45,9 @@ with subprocess.Popen(["node", "server.mjs"], env=env) as server:
                     expect(page.locator("#drawerReply")).to_contain_text(expected)
 
             send("గత నెల కరెంట్ బిల్లు 400 వచ్చింది. ఈ నెల 1800 వచ్చింది.")
-            expect(page.locator("#fields")).to_contain_text('"amountDelta": 1400')
+            expect(page.locator("#fields")).to_contain_text("₹1400")
             send("1800 కాదు 1850")
-            expect(page.locator("#fields")).to_contain_text('"amountDelta": 1450')
+            expect(page.locator("#fields")).to_contain_text("₹1450")
             send("What is the difference?", "1450 rupees")
             send("Prepare the draft.", "say “prepare the draft.”")
             send("okay", "another question")
@@ -69,8 +69,8 @@ with subprocess.Popen(["node", "server.mjs"], env=env) as server:
             page.reload()
             page.locator("#handle").click()
             page.locator("#restore").click()
-            expect(page.locator("#fields")).to_contain_text('"savedCopy"')
-            expect(page.locator("#fields")).to_contain_text('"currentAmount": 1850')
+            expect(page.locator("#fields")).to_contain_text("Saved copy")
+            expect(page.locator("#fields")).to_contain_text("₹1850")
             context.set_offline(False)
             page.locator("#erase").click()
             expect(page.locator("#restore")).to_be_disabled()

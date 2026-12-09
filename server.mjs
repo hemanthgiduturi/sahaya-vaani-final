@@ -1,3 +1,5 @@
+import { auditionText, auditionVoices, voiceSettings } from './bulbul.mjs';
+import { providerFailure, stageResult } from './provider-status.mjs';
 import express from 'express';
 import multer from 'multer';
 import QRCode from 'qrcode';
@@ -42,7 +44,7 @@ export function createApp({
 } = {}) {
   const app = express();
   const gemini = env.GEMINI_API_KEY && env.GEMINI_MODEL ? { key: env.GEMINI_API_KEY, model: env.GEMINI_MODEL } : keyFree;
-  const configuration = { contextual: !!model, sarvam: !!env.SARVAM_API_KEY, vision: !!gemini.key, release: 'RC6' };
+  const configuration = { contextual: !!model, sarvam: !!env.SARVAM_API_KEY, vision: !!gemini.key, release: 'RC7' };
   let activeUploads = 0;
   let activeProviderCalls = 0;
 
@@ -68,6 +70,7 @@ export function createApp({
   });
   app.use('/api', express.json({ limit: '16kb' }));
   app.get('/api/config', (_, res) => res.json(configuration));
+  app.get('/api/voice-catalog', (_, res) => res.json({ voices: auditionVoices, sample: auditionText }));
   app.post('/api/session', (req, res) => {
     if (!object(req.body) || typeof req.body.cloud !== 'boolean') deny(400, 'invalid_consent');
     const language = languages.includes(req.body.language) ? req.body.language : 'te-IN';
@@ -96,6 +99,20 @@ export function createApp({
       try { return await fn(...args); }
       finally { activeProviderCalls--; }
     };
+  }
+
+  async function mediaStage(res, signal, work) {
+    const started = performance.now();
+    try {
+      const result = await work();
+      signal.throwIfAborted();
+      res.json({ ...result, stage: stageResult(started, result.available ? 'ok' : 'failed',
+        result.available ? undefined : 'invalid_response') });
+    } catch (error) {
+      if (signal.aborted || error instanceof SessionError) throw error;
+      const code = providerFailure(error, signal).code;
+      res.status(502).json({ error: code, stage: stageResult(started, 'failed', code) });
+    }
   }
 
   function upload(types, maxBytes, consent) {
@@ -143,10 +160,8 @@ export function createApp({
     const signal = AbortSignal.any([capturedSignal(res), req.session.media.signal]);
     const requested = req.get('X-Sahaya-Language');
     const language = languages.includes(requested) ? requested : 'unknown';
-    const result = await boundedProvider(speechToText)(req.file.buffer, req.file.mimetype,
-      { key: env.SARVAM_API_KEY, language, signal });
-    signal.throwIfAborted();
-    res.json(result);
+    await mediaStage(res, signal, () => boundedProvider(speechToText)(req.file.buffer, req.file.mimetype,
+      { key: env.SARVAM_API_KEY, language, signal }));
   });
 
   app.post('/api/tts', async (req, res) => {
@@ -156,10 +171,24 @@ export function createApp({
     const reply = req.session.reply;
     if (!reply || reply.version !== req.session.version) deny(409, 'no_reply');
     const signal = AbortSignal.any([capturedSignal(res), req.session.media.signal]);
-    const result = await boundedProvider(textToSpeech)(reply.text,
-      { key: env.SARVAM_API_KEY, language: reply.language, signal });
-    signal.throwIfAborted();
-    res.json(result);
+    await mediaStage(res, signal, async () => {
+      const result = await boundedProvider(textToSpeech)(reply.text,
+        { key: env.SARVAM_API_KEY, language: reply.language, signal, ...voiceSettings(env, reply.language) });
+      if (reply !== req.session.reply || reply.version !== req.session.version) deny(409, 'stale_version');
+      return result;
+    });
+  });
+
+  app.post('/api/tts/audition', async (req, res) => {
+    if (!req.session.cloud) deny(403, 'speech_consent_required');
+    if (!configuration.sarvam) return res.json({ available: false });
+    const { voice, pace, preprocess } = req.body ?? {};
+    if (typeof voice !== 'string' || !Object.hasOwn(auditionVoices, voice) || ![0.9, 0.95, 1].includes(pace) ||
+        typeof preprocess !== 'boolean') deny(400, 'invalid_audition');
+    const choice = auditionVoices[voice];
+    const signal = AbortSignal.any([capturedSignal(res), req.session.media.signal]);
+    await mediaStage(res, signal, () => boundedProvider(textToSpeech)(auditionText,
+      { key: env.SARVAM_API_KEY, language: 'te-IN', signal, ...choice, pace, preprocess, fallback: null }));
   });
 
   app.post('/api/vision', (req, res, next) => {
@@ -236,9 +265,9 @@ export function start(env = process.env) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('Invalid port');
   const keyed = !!(env.SARVAM_API_KEY || env.GEMINI_API_KEY);
   if (keyed && !['localhost', '127.0.0.1', '::1'].includes(host)) {
-    throw Error('RC6 keyed testing requires loopback');
+    throw Error('RC7 keyed testing requires loopback');
   }
-  return createApp({ env }).listen(port, host, () => console.log(`Sahaya Vaani RC6 ready on ${host}:${port}`));
+  return createApp({ env }).listen(port, host, () => console.log(`Sahaya Vaani RC7 ready on ${host}:${port}`));
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) start();

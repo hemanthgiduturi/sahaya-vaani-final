@@ -22,3 +22,13 @@ RC6 adds the contextual turn boundary, structured Gemini interpretation, determi
 - Key-free Chromium smoke: text correction and draft review, explicit save, cached offline viewing and deletion passed. No microphone or speech provider was used.
 - A key-free Compose build served HTTP 200 on Node 22 with a temporary build CA mount for Cloud. The plain recipe on an independent evaluator machine remains unverified.
 - npm audit reported zero advisories after upgrading Multer to 2.5.0. Sarvam and Google official SDK sources confirm request fields. Live account activation, current quotas/costs, extraction and real audio were not exercised.
+
+## RC7 Android reliability
+
+The founder observed a working RC6 Galaxy A15 provider cascade, with intermittent automatic audio and one correction temporarily changing ₹1,850 to ₹50. RC6 remains recoverable at `0ea5cfd74426c2c710f3a14681b34695a5fd3203`. The corresponding raw audio, STT text and model proposal were unavailable for forensic comparison. RC7 independently validates numeric proposals against the spoken expression and case context before changing a bill.
+
+RC7 unlocks Web Audio on a user tap, separates synthesis from playback diagnostics, rejects stale synthesis, and keeps the current reply audio in volatile memory for replay. The timing export excludes raw case text, media and credentials. Bulbul v4 Flash personas Kavitha and Pooja are listed in Sarvam's published SDK. V3 Priya remains the default pending listening evidence. The SDK documents realtime STT endpointing and configurable silence. RC7 retains the turn-based transport and offers 0.5-second endpointing only as an opt-in experiment.
+
+G1 remains open. The RC7 Android acceptance script includes ten Telugu timing turns and subsequent numeric, language, consent, interruption and voice checks. No RC7 handset timing or comparative naturalness result has been recorded in this workspace.
+
+Independent RC7 checks passed 122 Node tests, including 113 RC6 regressions, the key-free browser draft and save flow, and the Chromium voice simulation. Chromium also decoded a real synthetic WAV and confirmed start, completion and cancellation. Key-free Compose served HTTP 200 using a temporary Cloud CA build mount. The two RC6 test adjustments reflect the RC7 release label and spoken fixture amounts that now need independent grounding. The browser smoke asserts the human-readable summary. No paid/live provider or Android test was performed during this run.

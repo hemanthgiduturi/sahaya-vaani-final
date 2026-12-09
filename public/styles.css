@@ -7,3 +7,12 @@ header{color:#13274b;font-weight:650}#network{color:#17633a}
 #orb{background:#fff;box-shadow:0 0 0 10px #f2a64b,0 0 0 20px #fffdf8,0 0 0 28px #b2d6b5}
 body[data-state=speaking] #orb{box-shadow:0 0 0 10px #f2a64b,0 0 0 20px #fffdf8,0 0 0 28px #6db486}
 .wave i{background:#1e4777}#status{color:#254768}.controls button{background:#fffdf8;color:#13274b;border:1px solid #a9c4b5;box-shadow:0 4px 12px #173c3110}.handle{color:#1d593e}button:focus-visible,input:focus-visible{outline-color:#13274b}dialog{background:#fffdf8;color:#13274b}dialog button{background:#17456d}dialog a{color:#17456d}dialog pre{background:#eaf1f7}#identity{font-size:11px;color:#34536b;margin:0;line-height:1.4}#home{gap:18px}#reply{color:#13274b}@media print{body{background:white}}
+
+#fields { display: grid; grid-template-columns: minmax(8rem, auto) 1fr; gap: .35rem .75rem; }
+#fields dt { font-weight: 600; }
+#fields dd { margin: 0; overflow-wrap: anywhere; }
+#advanced { margin-top: 1rem; }
+#advanced summary { cursor: pointer; min-height: 44px; align-content: center; }
+#advanced select { font: inherit; max-width: 100%; }
+#advanced input[type="checkbox"] { width: auto; }
+#advanced label { display: block; margin: .65rem 0; }
