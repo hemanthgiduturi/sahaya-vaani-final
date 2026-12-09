@@ -15,3 +15,6 @@ Read docs/PRODUCT_BLUEPRINT.md, HACKATHON_RULES.md, PROJECT_STATUS.md, ARCHITECT
 2. Propose scope, touched files, tests, risks and rollback; obtain approval for milestone.
 3. Run baseline and regression tests; add targeted tests. Use actual package scripts. RC5 uses Node >=22, `node --test`, `node --check public/app.js`, `npm start` and `docker compose up --build` (Docker availability unconfirmed). Do not assume original Round 2 uses same commands.
 4. Report diff, tests with counts and logs, limitations, security impacts, manual phone steps, and next gate. Update status; do not claim release readiness until gates pass. Never deploy publicly or submit competition entries without explicit approval.
+
+## Active final-development branch
+The founder accepted G0 and authorised the RC5 import and G1 work in `hemanthgiduturi/sahaya-vaani-final` on `round3-development`. The original Round 2 repository is outside the integration path. Keep main unchanged until the owner authorises a merge. The freeze is 11 December 2026 at 12:00 IST. Prefer Samsung Android Chrome and Termux for private keyed testing. Treat the live Android microphone-to-model-to-speech check as required G1 evidence.

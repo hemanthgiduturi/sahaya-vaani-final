@@ -1,6 +1,244 @@
-import express from 'express';import multer from 'multer';import QRCode from 'qrcode';import {stt,tts} from './adapters.mjs';import {converse,vision} from './router.mjs';import {redact} from './engine.mjs';
-const app=express();app.disable('x-powered-by');app.use((req,res,next)=>{res.set({'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Permissions-Policy':'camera=(self), microphone=(self)'});if(req.path.startsWith('/api/')){res.set('Cache-Control','no-store');if(req.headers.origin&&req.headers.origin!==`${req.protocol}://${req.get('host')}`){return res.status(403).json({error:'origin rejected'});}}next();});app.use(express.json({limit:'40kb'}));
-const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:8*1024*1024,files:1,fields:2}});let active=0;const bounded=fn=>async(req,res)=>{if(active>=4){req.file?.buffer.fill(0);return res.status(429).json({error:'busy'});}active++;try{res.json(await fn(req));}catch{res.status(400).json({error:'Request could not be processed safely'});}finally{req.file?.buffer.fill(0);active--;}};
-app.get('/api/config',(_,res)=>res.json({gemini:!!process.env.GEMINI_API_KEY,sarvam:!!process.env.SARVAM_API_KEY}));app.post('/api/converse',bounded(req=>converse(req.body||{})));
-app.post('/api/vision',upload.single('file'),bounded(req=>{if(req.body.consent!=='yes'||!req.file||!['image/jpeg','image/png','image/webp'].includes(req.file.mimetype))throw Error();let b=req.file.buffer;if(!(b[0]===255&&b[1]===216||b[0]===137&&b[1]===80||b.subarray(0,4).toString()==='RIFF'&&b.subarray(8,12).toString()==='WEBP'))throw Error();return vision(b,req.file.mimetype,{workflow:req.body.workflow});}));
-app.post('/api/stt',upload.single('file'),bounded(req=>{if(req.body.consent!=='yes'||!req.file||!/^audio\/(webm|ogg|wav|mpeg|mp4|x-wav)/.test(req.file.mimetype))throw Error();return stt(req.file.buffer,req.file.mimetype);}));app.post('/api/tts',bounded(req=>tts(String(req.body.text||'').slice(0,2400))));app.post('/api/qr',bounded(async req=>({image:await QRCode.toDataURL(redact(String(req.body.text||'')).slice(0,900),{errorCorrectionLevel:'M',width:240})})));app.use(express.static(new URL('./public/',import.meta.url).pathname));app.use((err,req,res,next)=>{req.file?.buffer.fill(0);res.status(400).json({error:'Invalid or oversized request'});});app.listen(process.env.PORT||8080,process.env.HOST||'0.0.0.0',()=>console.log('Sahaya Vaani V4 ready on port '+(process.env.PORT||8080)));
+import express from 'express';
+import multer from 'multer';
+import QRCode from 'qrcode';
+import { pathToFileURL } from 'node:url';
+import { redact } from './engine.mjs';
+import { vision } from './router.mjs';
+import { stt, tts } from './adapters.mjs';
+import { acceptDocument, contextualTurn } from './conversation.mjs';
+import { createContextModel, languages } from './context-model.mjs';
+import { createSessions, SessionError } from './sessions.mjs';
+
+const audioTypes = ['audio/webm', 'audio/ogg', 'audio/wav', 'audio/x-wav', 'audio/mpeg', 'audio/mp4'];
+const photoTypes = ['image/jpeg', 'image/png', 'image/webp'];
+const keyFree = { key: '', model: '' };
+const deny = (status, code) => { throw new SessionError(status, code); };
+const object = value => !!value && typeof value === 'object' && !Array.isArray(value);
+
+function validPhoto({ buffer, mimetype }) {
+  if (mimetype === 'image/png') return buffer.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]));
+  if (mimetype === 'image/jpeg') return buffer[0] === 255 && buffer[1] === 216 && buffer[2] === 255;
+  return buffer.subarray(0,4).toString() === 'RIFF' && buffer.subarray(8,12).toString() === 'WEBP';
+}
+
+function uploadAudioMatches({ buffer, mimetype }) {
+  if (mimetype === 'audio/webm') return buffer.subarray(0,4).equals(Buffer.from([0x1a,0x45,0xdf,0xa3]));
+  if (mimetype === 'audio/ogg') return buffer.subarray(0,4).toString() === 'OggS';
+  if (mimetype === 'audio/mp4') return buffer.subarray(4,8).toString() === 'ftyp';
+  if (mimetype === 'audio/mpeg') return buffer.subarray(0,3).toString() === 'ID3' ||
+    (buffer[0] === 255 && (buffer[1] & 0xe0) === 0xe0);
+  return buffer.subarray(0,4).toString() === 'RIFF' && buffer.subarray(8,12).toString() === 'WAVE';
+}
+
+function capturedSignal(response) {
+  const controller = new AbortController();
+  response.once('close', () => { if (!response.writableEnded) controller.abort(); });
+  return controller.signal;
+}
+
+export function createApp({
+  env = process.env, model = createContextModel({ key: env.GEMINI_API_KEY, model: env.GEMINI_MODEL }),
+  speechToText = stt, textToSpeech = tts, documentVision = vision, sessions = createSessions()
+} = {}) {
+  const app = express();
+  const gemini = env.GEMINI_API_KEY && env.GEMINI_MODEL ? { key: env.GEMINI_API_KEY, model: env.GEMINI_MODEL } : keyFree;
+  const configuration = { contextual: !!model, sarvam: !!env.SARVAM_API_KEY, vision: !!gemini.key, release: 'RC6' };
+  let activeUploads = 0;
+  let activeProviderCalls = 0;
+
+  app.disable('x-powered-by');
+  app.use((req, res, next) => {
+    res.set({
+      'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
+      'Permissions-Policy': 'camera=(self), microphone=(self)',
+      'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; media-src 'self' data: blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+    });
+    next();
+  });
+  app.use('/api', (req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    const host = req.get('host');
+    const origin = req.get('origin');
+    if ((configuration.contextual || configuration.sarvam || configuration.vision) &&
+        !/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/i.test(host || '')) {
+      return next(new SessionError(403, 'host_rejected'));
+    }
+    if (origin && origin !== `${req.protocol}://${host}`) return next(new SessionError(403, 'origin_rejected'));
+    next();
+  });
+  app.use('/api', express.json({ limit: '16kb' }));
+  app.get('/api/config', (_, res) => res.json(configuration));
+  app.post('/api/session', (req, res) => {
+    if (!object(req.body) || typeof req.body.cloud !== 'boolean') deny(400, 'invalid_consent');
+    const language = languages.includes(req.body.language) ? req.body.language : 'te-IN';
+    const greeting = {
+      'te-IN': 'నమస్కారం! మీకు ఏం సహాయం కావాలి?',
+      'hi-IN': 'नमस्कार! मैं आपकी क्या मदद करूँ?',
+      'en-IN': 'Hello! How can I help?'
+    }[language];
+    const session = sessions.create(req.body.cloud);
+    session.dialogue.language = language;
+    session.reply = { version: 0, language, text: greeting };
+    res.json({ id: session.id, greeting, ...sessions.view(session) });
+  });
+  app.use('/api', (req, res, next) => {
+    const header = req.get('authorization') || '';
+    if (!/^Bearer [A-Za-z0-9_-]{32}$/.test(header)) return next(new SessionError(401, 'session_required'));
+    req.session = sessions.get(header.slice(7));
+    if (req.path !== '/session/cancel' && req.path !== '/session/delete') sessions.meter(req.session);
+    next();
+  });
+
+  function boundedProvider(fn) {
+    return async (...args) => {
+      if (activeProviderCalls >= 4) deny(429, 'busy');
+      activeProviderCalls++;
+      try { return await fn(...args); }
+      finally { activeProviderCalls--; }
+    };
+  }
+
+  function upload(types, maxBytes, consent) {
+    const parse = multer({ storage: multer.memoryStorage(), limits: {
+      fileSize: maxBytes, files: 1, fields: 1, fieldSize: 64, parts: 3, headerPairs: 24
+    }, fileFilter: (req, file, done) => done(null, types.includes(file.mimetype)) }).single('file');
+    return (req, res, next) => {
+      if (req.get('X-Sahaya-Consent') !== consent) return next(new SessionError(403, 'media_consent_required'));
+      if (activeUploads >= 3) return next(new SessionError(429, 'busy'));
+      activeUploads++;
+      res.once('close', () => { activeUploads--; req.file?.buffer.fill(0); });
+      parse(req, res, next);
+    };
+  }
+
+  const metadata = (req, res) => ({ version: req.body?.version, sequence: req.body?.sequence, signal: capturedSignal(res) });
+
+  app.get('/api/session', (req, res) => res.json(sessions.view(req.session)));
+  app.post('/api/session/cancel', (req, res) => {
+    sessions.cancel(req.session, req.body?.sequence);
+    res.json(sessions.view(req.session));
+  });
+  app.post('/api/session/delete', (req, res) => {
+    sessions.remove(req.session);
+    res.json({ deleted: true });
+  });
+  app.post('/api/converse', async (req, res) => {
+    if (!object(req.body) || typeof req.body.text !== 'string' || !redact(req.body.text).trim() || req.body.text.length > 1500) {
+      deny(400, 'invalid_text');
+    }
+    const result = await sessions.run(req.session, metadata(req, res), (dialogue, signal) =>
+      contextualTurn(dialogue, {
+        text: req.body.text, signal, sequence: req.body.sequence,
+        model: req.session.cloud && model ? boundedProvider(model) : null
+      }));
+    res.json(result);
+  });
+
+  app.post('/api/stt', (req, res, next) => {
+    if (!req.session.cloud) return next(new SessionError(403, 'speech_consent_required'));
+    if (!configuration.sarvam) return res.json({ available: false });
+    next();
+  }, upload(audioTypes, 3 * 1024 * 1024, 'speech'), async (req, res) => {
+    if (!req.file || !uploadAudioMatches(req.file)) deny(400, 'invalid_audio');
+    const signal = AbortSignal.any([capturedSignal(res), req.session.media.signal]);
+    const requested = req.get('X-Sahaya-Language');
+    const language = languages.includes(requested) ? requested : 'unknown';
+    const result = await boundedProvider(speechToText)(req.file.buffer, req.file.mimetype,
+      { key: env.SARVAM_API_KEY, language, signal });
+    signal.throwIfAborted();
+    res.json(result);
+  });
+
+  app.post('/api/tts', async (req, res) => {
+    if (!req.session.cloud) deny(403, 'speech_consent_required');
+    if (!configuration.sarvam) return res.json({ available: false });
+    sessions.checkVersion(req.session, req.body?.version);
+    const reply = req.session.reply;
+    if (!reply || reply.version !== req.session.version) deny(409, 'no_reply');
+    const signal = AbortSignal.any([capturedSignal(res), req.session.media.signal]);
+    const result = await boundedProvider(textToSpeech)(reply.text,
+      { key: env.SARVAM_API_KEY, language: reply.language, signal });
+    signal.throwIfAborted();
+    res.json(result);
+  });
+
+  app.post('/api/vision', (req, res, next) => {
+    if (!configuration.vision) return next(new SessionError(503, 'vision_unavailable'));
+    if (!req.session.dialogue.workflow) return next(new SessionError(400, 'case_required'));
+    next();
+  }, upload(photoTypes, 8 * 1024 * 1024, 'photo'), async (req, res) => {
+    if (!req.file || !validPhoto(req.file)) deny(400, 'invalid_photo');
+    const result = await sessions.run(req.session, {
+      version: Number(req.get('X-Sahaya-Version')), sequence: Number(req.get('X-Sahaya-Sequence')), signal: capturedSignal(res)
+    }, async (dialogue, signal) => {
+      const extracted = await boundedProvider(documentVision)(req.file.buffer, req.file.mimetype,
+        { ...gemini, signal, timeout: 15000, workflow: dialogue.workflow });
+      return {
+        available: extracted.available, reply: extracted.reply, language: 'te-IN',
+        ...(extracted.clear && extracted.document
+          ? { proposal: extracted.document, pending: { kind: 'document', document: extracted.document } } : {})
+      };
+    });
+    res.json(result);
+  });
+  app.post('/api/document/approve', async (req, res) => {
+    const pending = sessions.approve(req.session, req.body ?? {}, 'document');
+    const result = await sessions.run(req.session, metadata(req, res), dialogue => ({
+      dialogue: acceptDocument(dialogue, pending.document, req.body.slot)
+    }));
+    res.json(result);
+  });
+
+  app.post('/api/save/request', async (req, res) => {
+    if (!req.session.dialogue.workflow) deny(400, 'case_required');
+    const result = await sessions.run(req.session, metadata(req, res), () => ({ pending: { kind: 'save' } }));
+    res.json(result);
+  });
+  app.post('/api/save/approve', async (req, res) => {
+    sessions.approve(req.session, req.body ?? {}, 'save');
+    const result = await sessions.run(req.session, metadata(req, res), () => ({}));
+    res.json({ ...result, saved: result });
+  });
+
+  app.post('/api/approval/reject', (req, res) => {
+    sessions.checkVersion(req.session, req.body?.version);
+    if (req.session.pending?.token === req.body?.approval) req.session.pending = null;
+    res.json({ rejected: true });
+  });
+
+  app.post('/api/qr', async (req, res) => {
+    const draft = req.session.dialogue.draft;
+    if (!draft) deny(409, 'no_draft');
+    res.json({ image: await QRCode.toDataURL(redact(`Sahaya Vaani | Prepared only | ${draft.title[0]}`),
+      { errorCorrectionLevel: 'M', width: 240 }) });
+  });
+
+  app.use('/api', (_, res) => res.status(404).json({ error: 'unknown_api' }));
+  app.use(express.static(new URL('./public/', import.meta.url).pathname));
+  app.use((err, req, res, next) => {
+    req.file?.buffer.fill(0);
+    if (res.headersSent || res.destroyed) return next(err);
+    if (err instanceof SessionError) return res.status(err.status).json({
+      error: err.code, ...(err.status === 409 && req.session ? { current: sessions.view(req.session) } : {})
+    });
+    if (err instanceof multer.MulterError || err.type === 'entity.too.large') {
+      return res.status(400).json({ error: 'invalid_upload' });
+    }
+    if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'invalid_body' });
+    res.status(502).json({ error: 'service_unavailable' });
+  });
+  return app;
+}
+
+export function start(env = process.env) {
+  const host = env.HOST || '127.0.0.1';
+  const port = Number(env.PORT || 8080);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('Invalid port');
+  const keyed = !!(env.SARVAM_API_KEY || env.GEMINI_API_KEY);
+  if (keyed && !['localhost', '127.0.0.1', '::1'].includes(host)) {
+    throw Error('RC6 keyed testing requires loopback');
+  }
+  return createApp({ env }).listen(port, host, () => console.log(`Sahaya Vaani RC6 ready on ${host}:${port}`));
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) start();

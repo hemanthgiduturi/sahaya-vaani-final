@@ -4,8 +4,7 @@ services:
     ports:
       - "127.0.0.1:8080:8080"
     environment:
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.8-flash}
-      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
-      SARVAM_SPEAKER: ${SARVAM_SPEAKER:-priya}
+      GEMINI_API_KEY: ""
+      GEMINI_MODEL: ""
+      SARVAM_API_KEY: ""
     restart: unless-stopped

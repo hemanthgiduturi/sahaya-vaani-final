@@ -1,7 +1,4 @@
-// Local-only key-free preview. Not the cloud-enabled production server.
-import http from 'node:http';import {readFile} from 'node:fs/promises';
-delete process.env.GEMINI_API_KEY;delete process.env.SARVAM_API_KEY;
-const {converse}=await import('./router.mjs');
-const root=new URL('./public/',import.meta.url),types={html:'text/html; charset=utf-8',js:'application/javascript',css:'text/css',svg:'image/svg+xml',webmanifest:'application/manifest+json',wav:'audio/wav'};
-const port=Number(process.env.PREVIEW_PORT||8091);const origin=`http://127.0.0.1:${port}`;
-http.createServer(async(req,res)=>{const json=(o,status=200)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(o))};try{res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');let p=new URL(req.url,origin).pathname;if(p.startsWith('/api/')){if(req.headers.origin&&![origin,`http://localhost:${port}`].includes(req.headers.origin))return json({error:'origin rejected'},403);if(p==='/api/config'&&req.method==='GET')return json({gemini:false,sarvam:false,preview:true});if(p==='/api/converse'&&req.method==='POST'){let chunks=[],n=0;for await(let c of req){n+=c.length;if(n>40960)return json({error:'oversized'},413);chunks.push(c)}return json(await converse(JSON.parse(Buffer.concat(chunks).toString()),{key:''}));}return json({available:false,error:'Cloud features unavailable in key-free preview'},503)}if(req.method!=='GET')return json({error:'method'},405);if(p==='/')p='/index.html';if(!/^\/[\w.-]+$/.test(p)||p.includes('..'))return json({error:'not found'},404);res.setHeader('Content-Type',types[p.split('.').at(-1)]||'application/octet-stream');res.end(await readFile(new URL(p.slice(1),root)));}catch{if(!res.headersSent)json({error:'request failed'},400);else res.end()}}).listen(port,'127.0.0.1',()=>console.log('Local preview: '+origin));
+import { start } from './server.mjs';
+
+start({ ...process.env, HOST: '127.0.0.1', PORT: process.env.PREVIEW_PORT ?? '8095',
+  SARVAM_API_KEY: '', GEMINI_API_KEY: '', GEMINI_MODEL: '' });

@@ -7,3 +7,18 @@ Standalone Sarvam TTS produced audio on phone; previous RC4 repeated Telugu bill
 Original submitted GitHub revision and branch mapping; repo access and RC5 reconciliation; full contextual model, active voice, camera, real sandbox contract, multilingual performance, accessibility, provider budgets, verified official procedures, deployment, clean Docker, secret review, all 46 acceptance cases, current Round 3 rules, smartphone-only approval. No field study; no real government filing; no proven final score. Current package does not merge code, modify repository, or provision services.
 ## Next action
 Read-only audit of submitted repo and RC5 (if both accessible). Produce gap matrix and proposed branch/integration plan. Owner approval before edits.
+
+## RC6 implementation
+
+The accepted G0 audit and founder approvals supersede the open repository and schedule questions above. RC5 is preserved at commit `126f232fccd1202cad59f4367c6f52011cdff27d` on the private final-development branch. Original archive SHA-256 `3bec7c217aa07a3e506afb9397065cb1f9a305af58b13ccc1c750aa7a094e987`. No source from the original Round 2 repository was used.
+
+RC6 adds the contextual turn boundary, structured Gemini interpretation, deterministic civic replies, server-side sessions and a foreground voice loop with bounded silence. Separate approvals cover local saving and reviewed evidence. The power outage, Hindi routing and post-pension-acknowledgement regressions have tests. A saved copy is readable offline and stays separate from a live backend session.
+
+**G1 remains open pending live Android testing.** Spoken barge-in during playback, live provider timing/quality, Android TalkBack and account model availability remain unverified or outstanding. The current tap interruption stops playback before capture starts. Electricity sandbox, durable case tracking and full pension readiness are later gates, currently missing.
+
+### Independent RC6 checks
+
+- Node and private Express tests: 113 passed, zero failed or skipped. These include all 101 RC5 regression tests. Provider adapters were injected in the integration fixtures.
+- Key-free Chromium smoke: text correction and draft review, explicit save, cached offline viewing and deletion passed. No microphone or speech provider was used.
+- A key-free Compose build served HTTP 200 on Node 22 with a temporary build CA mount for Cloud. The plain recipe on an independent evaluator machine remains unverified.
+- npm audit reported zero advisories after upgrading Multer to 2.5.0. Sarvam and Google official SDK sources confirm request fields. Live account activation, current quotas/costs, extraction and real audio were not exercised.

@@ -1,0 +1,16 @@
+# G1 phone acceptance | Samsung Galaxy A15
+
+Use the [private setup](../README.md), a normal network connection and synthetic data. Start with the speaker at a comfortable volume. For each step record the commit, Chrome/Android version, expected result, actual result and time from end of speech to first audio. Check the case drawer reports **Sarvam Saaras**, **contextual model** and **Sarvam Bulbul** after a representative spoken turn. Checking the drawer pauses capture. Close it and tap the orb to continue.
+
+| Step | Speak or do | Expected evidence |
+| --- | --- | --- |
+| 1. Telugu start | Describe a high bill in your own words. Include that the actual previous bill was ₹400 and this bill is ₹1,800. | It recognises the electricity concern, retains both facts, speaks Telugu and can give the ₹1,400 difference. |
+| 2. Spontaneous before draft | Ask whether the increase proves the bill is wrong. Then say you do not know the previous units. | It explains uncertainty and keeps both amounts. The next intake question leaves the unknown field alone. |
+| 3. Correction and switch | Say `1800 కాదు, 1850`. Then ask `अब कितना अंतर है?` or ask in your own mixed-language phrasing. | Difference becomes ₹1,450. The previous ₹400 stays recorded. Hindi or mixed input is understood. |
+| 4. Draft review | Ask for a draft. On review, say `సరే` or `okay`. Then say `Prepare the draft`, `ముసాయిదా సిద్ధం చేయండి` or `मसौदा तैयार करें`. | A generic acknowledgement leaves the draft unapproved. The explicit phrase after review produces a bilingual unsubmitted draft. |
+| 5. Spontaneous after draft | Ask in English, `Did it go anywhere? What can I do next?` | It stays on the case, reports that nothing was submitted, and gives a bounded next step or clarifies which question to answer. |
+| 6. Pause, silence and interruption | During playback, tap the orb to interrupt and speak a different turn. Between replies say `repeat` and `stop`. Tap to resume. Try a long pause and then two completely quiet listening windows. | Playback stops, old audio does not reappear, repeat reads the previous reply, stop pauses and the orb resumes. No repeated prompts or endless capture after silence. Record spoken playback interruption separately as unsupported. |
+| 7. New journeys | Start a fresh case from the drawer. Open with a Hindi-only high bill; in another fresh case report an English power outage with a blank meter. Finally give a stopped-pension concern with several facts and ask a follow-up after the pension draft. | Hindi high bill routes to billing. Outage stays out of high-bill intake. The pension follow-up does not regenerate the draft. |
+| 8. Recovery and privacy | Deny microphone permission, then retry after granting it. Try offline and reconnect. Use **Review before saving**, cancel once, approve once, then delete. | Honest recovery cues, no stale playback, confirmed facts retained during a temporary disconnect, saving only after explicit approval and deletion working. Record TalkBack separately if exercised. |
+
+Keep observations and timings with the build revision. Record a provider/mic/latency failure as such. The G1 gate requires the first microphone-to-Sarvam-to-contextual-model-to-Sarvam-to-speaker pass on the phone and the critical scenarios above.

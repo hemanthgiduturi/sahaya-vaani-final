@@ -1,0 +1,322 @@
+import { createCase, nextQuestion, recommend, confirmCase, prepareDraft, redact, updateCase } from './engine.mjs';
+import { assess, billingFields, cleanBill, createElectricity, draftFor, nextBillQuestion,
+  parseBillText, updateElectricity, usualBillAmount } from './electricity.mjs';
+import { fallbackParse } from './adapters.mjs';
+import { validatePlan } from './context-model.mjs';
+
+const fromCitizen = 'citizen_reported';
+const fromDocument = 'document_readback_confirmed';
+const pensionValues = {
+  pensionType: ['old_age', 'widow', 'disability', 'other'],
+  previousPayment: ['received', 'not_received'],
+  notice: ['available', 'unavailable'],
+  noticeInstruction: ['contact_office', 'request_clarification', 'none'],
+  instructionOffice: ['secretariat', 'bank', 'other'],
+  preference: ['remote', 'visit']
+};
+const prompts = {
+  previousAmount: ['గత నెల బిల్లు ఎంత వచ్చింది?', 'पिछले महीने का बिल कितना था?', 'How much was last month’s bill?'],
+  currentAmount: ['ఈ నెల బిల్లు ఎంత వచ్చింది?', 'इस महीने का बिल कितना आया?', 'How much is this month’s bill?'],
+  previousUnits: ['గత బిల్లులో ఎన్ని యూనిట్లు ఉన్నాయి? తెలియకపోతే తెలియదు అనండి.', 'पिछले बिल में कितनी यूनिट थीं? मालूम न हो तो बता दें।', 'How many units were on the previous bill? It’s okay if you don’t know.'],
+  currentUnits: ['ఈ బిల్లులో ఎన్ని యూనిట్లు ఉన్నాయి? తెలియకపోతే తెలియదు అనండి.', 'इस बिल में कितनी यूनिट हैं? मालूम न हो तो बता दें।', 'How many units are on this bill? It’s okay if you don’t know.'],
+  pensionType: ['మీది ఏ రకం పెన్షన్? తెలియకపోతే ఫరవాలేదు.', 'आपकी पेंशन किस तरह की है? मालूम न हो तो कोई बात नहीं।', 'What kind of pension is it? It’s okay if you don’t know.'],
+  missedMonths: ['ఎన్ని నెలలుగా పెన్షన్ రాలేదు?', 'कितने महीनों से पेंशन नहीं आई?', 'How many months of pension have you missed?'],
+  previousPayment: ['అంతకు ముందు పెన్షన్ వచ్చిందా?', 'क्या इससे पहले पेंशन मिल रही थी?', 'Were you receiving the pension before that?'],
+  notice: ['మీకు ఏదైనా నోటీసు వచ్చిందా?', 'क्या आपको कोई नोटिस मिला था?', 'Did you receive a notice?'],
+  noticeInstruction: ['నోటీసులో ఏం చేయమన్నారు?', 'नोटिस में क्या करने को कहा गया?', 'What does the notice ask you to do?'],
+  instructionOffice: ['నోటీసులో ఏ కార్యాలయం పేరు ఉంది?', 'नोटिस में किस दफ़्तर का नाम है?', 'Which office does the notice name?'],
+  preference: ['ముందు ఫోన్ ద్వారా సహాయం కావాలా?', 'क्या आप पहले फ़ोन से मदद लेना चाहेंगे?', 'Would you like to try getting help by phone first?'],
+  draft: ['వివరాలు సరిగా ఉంటే “ముసాయిదా సిద్ధం చేయండి” అనండి.', 'जानकारी सही हो तो कहें, “मसौदा तैयार करें।”', 'If those details are right, say “prepare the draft.”'],
+  needMore: ['మీకు ఏ విషయంలో సహాయం కావాలి? కరెంట్ బిల్లు లేదా ఆగిన పెన్షన్ గురించి చెప్పండి.', 'आपको किस बात में मदद चाहिए? बिजली का बिल या रुकी हुई पेंशन के बारे में बताइए।', 'Tell me what happened with your electricity bill or pension.'],
+  outage: ['కరెంట్ సరఫరా సమస్యకు ఇక్కడ ఫిర్యాదు సిద్ధం చేయలేను. మీ బిల్లుపై ఉన్న విద్యుత్ సంస్థ సహాయ నంబరును చూడండి.', 'बिजली गुल होने की शिकायत यहाँ तैयार नहीं हो सकती। सहायता के लिए अपने बिल पर दिया बिजली कंपनी का नंबर देखें।', 'For a power cut, use the assistance number on your electricity bill. This service handles high bills and stopped pensions.'],
+  ack: ['సరేనండి. ఇంకేమైనా అడగవచ్చు.', 'ठीक है। आप आगे कुछ भी पूछ सकते हैं।', 'Okay. I’m here if you have another question.'],
+  clarify: ['మీ మాట పూర్తిగా అర్థం కాలేదు. ఏ విషయం తెలుసుకోవాలనుకుంటున్నారు?', 'आपकी बात पूरी तरह समझ नहीं आई। आप किस बारे में जानना चाहते हैं?', 'Could you tell me which detail you’d like to change or ask about?'],
+  conflict: ['మీరు చెప్పిన వివరాలకు, పత్రంలో ఉన్న వివరాలకు తేడా ఉంది. ముసాయిదా ముందు ఆ తేడాను సరిచూద్దాం.', 'आपकी बात और दस्तावेज़ में अंतर है। मसौदे से पहले इसे जाँच लें।', 'Your report and the document disagree. Let’s resolve that difference before preparing a draft.'],
+  draftReady: ['ముసాయిదా సిద్ధమైంది. ఎక్కడికీ పంపలేదు.', 'मसौदा तैयार है। इसे कहीं भेजा नहीं गया है।', 'The draft is ready. It hasn’t been sent anywhere.'],
+  noneSent: ['ఎక్కడికీ పంపలేదు. ఈ సేవలో అధికారిక సమర్పణ లేదు.', 'कहीं कुछ नहीं भेजा गया है। यहाँ आधिकारिक तौर पर जमा करने की सुविधा उपलब्ध नहीं है।', 'Nothing has been sent. Official submission is unavailable here.'],
+  billCause: ['బిల్లు ఎందుకు మారిందో ఇంకా నిర్ధారణ కాలేదు. వాడకం, బిల్లింగ్ రోజులు, బకాయిలు లేదా ఇతర ఛార్జీలను పోల్చవచ్చు.', 'बिल क्यों बदला, अभी पक्का नहीं है। खपत, बिल के दिन, बकाया और बाकी शुल्क की तुलना कर सकते हैं।', 'The reason is still uncertain. We can compare usage, billing days, arrears and other charges.'],
+  pensionCause: ['పెన్షన్ ఎందుకు ఆగిందో ఇంకా నిర్ధారణ కాలేదు. నోటీసు ఉంటే అందులోని సూచనను చూడవచ్చు.', 'पेंशन क्यों रुकी, अभी पता नहीं है। नोटिस है तो उसमें दिए निर्देश देख सकते हैं।', 'The cause is still unknown. If you have a notice, we can check what it actually says.'],
+  billingDocs: ['ప్రస్తుత, గత బిల్లులు ఉంటే సిద్ధంగా ఉంచండి. చెల్లింపు రసీదు ఉంటే అది కూడా ఉపయోగపడుతుంది.', 'मौजूदा और पिछला बिल पास रखें। भुगतान की रसीद हो तो वह भी मदद करेगी।', 'If available, keep this bill, the previous bill and your payment receipt handy.'],
+  pensionDocs: ['నోటీసు ఉంటే సిద్ధంగా ఉంచండి. కార్యాలయం ఏ పత్రాలు కోరుతుందో అధికారికంగా నిర్ధారించుకోవాలి.', 'नोटिस हो तो पास रखें। दफ़्तर में किन दस्तावेज़ों की ज़रूरत होगी, इसकी पुष्टि करें।', 'Keep the notice handy. Confirm the required documents with the office before travelling.'],
+  billRoute: ['సరైన విద్యుత్ సంస్థ, ఫిర్యాదు మార్గం బిల్లుపై చూసి నిర్ధారించుకోండి.', 'बिल पर दी बिजली कंपनी देखकर शिकायत का सही रास्ता पता करें।', 'Check your bill for the provider and verify its complaint channel.'],
+  pensionRoute: ['కారణం, సరైన కార్యాలయం, ఆన్‌లైన్‌లో సహాయం దొరుకుతుందో అధికారిక ఛానల్ ద్వారా నిర్ధారించండి.', 'आधिकारिक सहायता से वजह, सही दफ़्तर और दूर से मिलने वाली मदद के बारे में पूछें।', 'Ask the official channel to verify the cause, the correct office and whether remote help is available.'],
+  visitCandidate: ['మీరు నిర్ధారించిన పత్రంలో కార్యాలయాన్ని సంప్రదించమన్నారు. వెళ్లేముందు కార్యాలయం, అవసరమైన పత్రాలు నిర్ధారించండి.', 'आपने जिस दस्तावेज़ की पुष्टि की, उसमें दफ़्तर से संपर्क करने को कहा है। जाने से पहले दफ़्तर और ज़रूरी दस्तावेज़ों की पुष्टि करें।', 'The notice you reviewed asks you to contact an office. Confirm the office and required documents before travelling.'],
+  unknownRule: ['ఆ నియమాన్ని ధృవీకరించలేకపోయాను. మీ బిల్లు లేదా నోటీసులో ఉన్న అధికారిక ఛానల్ ద్వారా తెలుసుకోండి.', 'मैं उस नियम की पुष्टि नहीं कर पाया। अपने बिल या नोटिस पर दिए आधिकारिक संपर्क से पूछें।', 'I can’t verify that rule here. Check with the official contact on your bill or notice.'],
+};
+
+const pick = (language, options) => options[language === 'te-IN' ? 0 : language === 'hi-IN' ? 1 : 2];
+const say = (language, key) => pick(language, prompts[key]);
+
+export function detectLanguage(text, previous = 'te-IN') {
+  if (/[\u0C00-\u0C7F]/u.test(text)) return 'te-IN';
+  if (/[\u0900-\u097F]/u.test(text)) return 'hi-IN';
+  return /[a-z]{2}/i.test(text) ? 'en-IN' : previous;
+}
+
+export function createDialogue() {
+  return { workflow: null, caseState: null, language: 'te-IN', evidence: {}, history: [], draft: null, offeredDraft: null };
+}
+
+const acknowledge = /^(?:yes|ok(?:ay)?|thanks?|thank you|correct|సరే|అవును|ధన్యవాదాలు|ఓకే|हाँ|हां|ठीक है|धन्यवाद|अच्छा)[.!?।\s]*$/iu;
+const unknown = /^(?:(?:i )?(?:do not|don.t) know|unknown|skip|(?:నాకు )?(?:తెలియదు|తెలీదు)(?: అండి|ండీ)?|(?:मुझे )?(?:पता नहीं|मालूम नहीं))[.!?।\s]*$/iu;
+const prepare = /^(?:please )?(?:prepare (?:the |my )?draft|ముసాయిదా సిద్ధం చేయండి|मसौदा तैयार करें)[.!?।\s]*$/iu;
+const pension = /పెన్షన్|పింఛ[న్ును]+|పించన్|pension|pinchan|पेंशन|पेंशनर/i;
+const bill = /(?:(?:కరెంట్|విద్యుత్|electricity|power|current|बिजली).{0,35}(?:బిల్లు|bill|बिल)|(?:బిల్లు|bill|बिल).{0,35}(?:కరెంట్|విద్యుత్|electricity|power|बिजली))/iu;
+const outage = /(?:power|electricity).{0,25}(?:off|cut|outage|gone)|power\s+meter.{0,20}(?:blank|off)|కరెంట్.{0,15}(?:లేదు|పోయింది)|बिजली.{0,22}(?:नहीं आ रही|गुल|चली गई)/iu;
+
+function pendingField(dialogue) {
+  if (!dialogue.caseState) return null;
+  return dialogue.workflow === 'electricity' ? nextBillQuestion(dialogue.caseState) : nextQuestion(dialogue.caseState);
+}
+
+function fallbackPlan(dialogue, text, language) {
+  const route = dialogue.workflow ?? (bill.test(text) ? 'electricity' : outage.test(text) ? 'outage' : pension.test(text) ? 'pension' : 'unclear');
+  const state = dialogue.caseState ?? (route === 'electricity' ? createElectricity() : createCase());
+  const field = dialogue.caseState ? pendingField(dialogue) :
+    route === 'electricity' ? nextBillQuestion(state) : route === 'pension' ? nextQuestion(state) : null;
+  const yes = /^(?:yes|అవును|हाँ|हां)[.!?।\s]*$/iu.test(text);
+  const no = /^(?:no|లేదు|नहीं)[.!?।\s]*$/iu.test(text);
+  const answers = { previousPayment: ['received','not_received'], notice: ['available','unavailable'] };
+  if ((yes || no) && Object.hasOwn(answers, field)) {
+    return { route, language, intent: 'update', topic: 'other', updates: [{ field, value: answers[field][yes ? 0 : 1] }] };
+  }
+  if (acknowledge.test(text)) return { route, language, intent: 'acknowledge', topic: 'other', updates: [] };
+  const topic = /why|reason|ఎందుకు|కారణం|क्यों|वजह/i.test(text) ? 'cause' :
+    /status|submitted|పంపారా|स्थिति|भेज/i.test(text) ? 'status' :
+    /difference|delta|తేడా|अंतर|फ़र्क/i.test(text) ? 'difference' :
+    /next step|what (?:do|should) i do|ఏం చేయాలి|क्या करूँ/i.test(text) ? 'next_steps' : 'other';
+  let values = {};
+  if (field && unknown.test(text)) values[field] = 'unknown';
+  else if (route === 'pension') values = fallbackParse(text, field);
+  else if (route === 'electricity') {
+    values = parseBillText(text, field, state);
+    const usual = usualBillAmount(text);
+    if (usual !== null) values.usualAmount = usual;
+    if (field === 'previousAmount' && state.usualAmount !== null &&
+        /^(?:same amount|అదే మొత్తం|वही रकम)[.!?।\s]*$/iu.test(text)) values.previousAmount = state.usualAmount;
+  }
+  return {
+    route, language, intent: topic !== 'other' ? 'question' : 'update', topic,
+    updates: Object.entries(values).map(([field, value]) => ({ field, value: String(value) }))
+  };
+}
+
+function applyFact(workflow, state, { field, value }) {
+  if (workflow === 'electricity') {
+    if (!billingFields.includes(field) && field !== 'usualAmount') return state;
+    if (value === 'unknown' && field !== 'usualAmount') {
+      if (state.fields[field] != null || state.skipped.includes(field)) return state;
+      return { ...state, skipped: [...state.skipped, field], revision: state.revision + 1, confirmedRevision: null };
+    }
+    if (!/^\d{1,7}(?:\.\d{1,2})?$/.test(value)) return state;
+    const amount = Number(value);
+    if (field === 'usualAmount') {
+      return amount <= 1000000 && state.usualAmount !== amount
+        ? { ...state, usualAmount: amount, revision: state.revision + 1, confirmedRevision: null } : state;
+    }
+    const changed = updateElectricity(state, { [field]: amount });
+    return changed === state ? state : { ...changed, skipped: changed.skipped.filter(key => key !== field) };
+  }
+
+  if (field === 'missedMonths') {
+    if (value === 'unknown' || value === 'over_12') return updateCase(state, { [field]: value });
+    if (/^[1-9]\d{0,2}$/.test(value)) return updateCase(state, { [field]: Number(value) > 12 ? 'over_12' : Number(value) });
+    return state;
+  }
+  if (!Object.hasOwn(pensionValues, field) || (value !== 'unknown' && !pensionValues[field].includes(value))) return state;
+  return updateCase(state, { [field]: value });
+}
+
+function summary(dialogue) {
+  const { workflow, caseState, language } = dialogue;
+  if (workflow === 'electricity') {
+    const { values, amountDelta, conflicts } = assess(caseState);
+    if (conflicts.length) return say(language, 'conflict');
+    if (amountDelta === null) return pick(language, [
+      'తేడా లెక్కించడానికి రెండు బిల్లుల మొత్తాలు కావాలి.',
+      'अंतर निकालने के लिए दोनों बिलों की रकम चाहिए.',
+      'I need both bill amounts to calculate the difference.'
+    ]);
+    return pick(language, [
+      `గత బిల్లు ${values.previousAmount} రూపాయలు. ఈ బిల్లు ${values.currentAmount} రూపాయలు. తేడా ${Math.abs(amountDelta)} రూపాయలు${amountDelta < 0 ? ' తక్కువ' : ''}.`,
+      `पिछला बिल ${values.previousAmount} रुपये था। इस बार ${values.currentAmount} रुपये हैं। अंतर ${Math.abs(amountDelta)} रुपये${amountDelta < 0 ? ' कम' : ''} है।`,
+      `The previous bill was ${values.previousAmount} rupees. The current bill is ${values.currentAmount} rupees. The difference is ${Math.abs(amountDelta)} rupees${amountDelta < 0 ? ' less than before' : ''}.`
+    ]);
+  }
+  const { missedMonths, notice } = caseState.fields;
+  const duration = Number.isInteger(missedMonths) ? pick(language, [
+    `${missedMonths} నెలలుగా పెన్షన్ రాలేదని చెప్పారు.`,
+    `आपने बताया कि ${missedMonths} महीनों से पेंशन नहीं आई।`,
+    `You reported ${missedMonths} missed pension payments.`
+  ]) : missedMonths === 'over_12' ? pick(language, [
+    'పన్నెండు నెలలకు పైగా పెన్షన్ రాలేదని చెప్పారు.', 'आपने बताया कि बारह से ज़्यादा महीनों से पेंशन नहीं आई।',
+    'You reported more than twelve missed pension payments.'
+  ]) : '';
+  const noticeFact = notice === 'available' ? pick(language, [
+    'నోటీసు ఉందని చెప్పారు.', 'आपने बताया कि आपके पास नोटिस है।', 'You said you have a notice.'
+  ]) : notice === 'unavailable' ? pick(language, [
+    'నోటీసు లేదని చెప్పారు.', 'आपने बताया कि आपके पास नोटिस नहीं है।', 'You said you do not have a notice.'
+  ]) : '';
+  return [duration, noticeFact, say(language, 'pensionCause')].filter(Boolean).join(' ');
+}
+
+function answer(dialogue, topic) {
+  const { workflow, language } = dialogue;
+  const electricity = workflow === 'electricity';
+  switch (topic) {
+    case 'difference':
+    case 'summary': return summary(dialogue);
+    case 'cause': return say(language, electricity ? 'billCause' : 'pensionCause');
+    case 'status': return say(language, 'noneSent');
+    case 'documents': return say(language, electricity ? 'billingDocs' : 'pensionDocs');
+    case 'next_steps': return say(language, electricity ? 'billRoute' :
+      recommend(dialogue.caseState).route === 'prepared_visit_candidate' ? 'visitCandidate' : 'pensionRoute');
+    case 'official_rule': return say(language, 'unknownRule');
+    default: return say(language, 'clarify');
+  }
+}
+
+function draftAllowed(dialogue) {
+  if (!dialogue.caseState) return false;
+  if (dialogue.workflow === 'pension') return nextQuestion(dialogue.caseState) === null;
+  const bill = assess(dialogue.caseState);
+  return bill.amountDelta !== null && !bill.conflicts.length;
+}
+
+function offer(dialogue) {
+  if (!draftAllowed(dialogue)) {
+    return pendingField(dialogue) ? say(dialogue.language, pendingField(dialogue)) : summary(dialogue);
+  }
+  dialogue.offeredDraft = dialogue.caseState.revision;
+  return `${summary(dialogue)} ${say(dialogue.language, 'draft')}`;
+}
+
+function finish(dialogue, text, reply, mode, degraded = false) {
+  dialogue.history = [...dialogue.history, { citizen: text.slice(0, 500), assistant: reply.slice(0, 500) }].slice(-6);
+  return { dialogue, reply, mode, degraded };
+}
+
+export async function contextualTurn(input, { text, model, signal, sequence, now = new Date() } = {}) {
+  const dialogue = structuredClone(input);
+  text = redact(text).trim().slice(0, 1500);
+  const language = detectLanguage(text, dialogue.language);
+  let mode = model ? 'contextual' : 'limited';
+  if (prepare.test(text)) {
+    dialogue.language = language;
+    if (dialogue.draft) return finish(dialogue, text, say(language, 'draftReady'), 'local');
+    if (dialogue.caseState && dialogue.offeredDraft === dialogue.caseState.revision && draftAllowed(dialogue)) {
+      const state = dialogue.caseState;
+      dialogue.draft = dialogue.workflow === 'electricity'
+        ? draftFor({ ...state, confirmedRevision: state.revision }, assess(state))
+        : prepareDraft(confirmCase(state));
+      dialogue.offeredDraft = null;
+      return finish(dialogue, text, `${say(language, 'draftReady')} ${summary(dialogue)}`, 'local');
+    }
+    return finish(dialogue, text, dialogue.caseState ? offer(dialogue) : say(language, 'needMore'), 'local');
+  }
+
+  let degraded = false;
+  let plan;
+  if (model) {
+    try {
+      plan = validatePlan(await model({
+        text, language: dialogue.language, workflow: dialogue.workflow, facts: dialogue.caseState?.fields || {},
+        usualAmount: dialogue.caseState?.usualAmount ?? null, unknown: dialogue.caseState?.skipped || [],
+        pendingField: pendingField(dialogue), hasDraft: Boolean(dialogue.draft), recent: structuredClone(dialogue.history)
+      }, signal));
+    } catch {
+      signal?.throwIfAborted();
+      mode = 'limited';
+      degraded = true;
+    }
+  }
+  signal?.throwIfAborted();
+  plan ??= fallbackPlan(dialogue, text, language);
+  const shortAck = acknowledge.test(text);
+  if (shortAck) {
+    const fact = pendingField(dialogue);
+    const explicitYes = /^(?:yes|అవును|हाँ|हां)[.!?।\s]*$/iu.test(text);
+    plan.updates = explicitYes && ['previousPayment', 'notice'].includes(fact)
+      ? plan.updates.filter(entry => entry.field === fact) : [];
+    if (!plan.updates.length) plan.intent = 'acknowledge';
+    if (!dialogue.workflow) plan.route = 'unclear';
+  }
+  dialogue.language = plan.language;
+  const reply = (key) => say(dialogue.language, key);
+  if (plan.route === 'outage') return finish(dialogue, text, reply('outage'), mode, degraded);
+  if (dialogue.workflow && ['electricity', 'pension'].includes(plan.route) && dialogue.workflow !== plan.route) {
+    return finish(dialogue, text, reply('clarify'), mode, degraded);
+  }
+  if (!dialogue.workflow && ['electricity', 'pension'].includes(plan.route)) {
+    dialogue.workflow = plan.route;
+    dialogue.caseState = plan.route === 'electricity' ? createElectricity() : createCase();
+  }
+  if (!dialogue.workflow) return finish(dialogue, text, reply('needMore'), mode, degraded);
+  const original = dialogue.caseState;
+  if (!['acknowledge', 'clarify'].includes(plan.intent) && !['unsupported', 'outage'].includes(plan.route)) {
+    for (const entry of plan.updates) {
+      let next;
+      try { next = applyFact(dialogue.workflow, dialogue.caseState, entry); }
+      catch { continue; }
+      if (next === dialogue.caseState) continue;
+      dialogue.caseState = next;
+      dialogue.evidence[entry.field] = { source: fromCitizen, time: now.toISOString(), sequence, revision: next.revision };
+    }
+  }
+  if (dialogue.caseState !== original) {
+    dialogue.draft = null;
+    dialogue.offeredDraft = null;
+  }
+  if (plan.intent === 'acknowledge') return finish(dialogue, text, reply('ack'), mode, degraded);
+  if (plan.intent === 'question') return finish(dialogue, text, answer(dialogue, plan.topic), mode, degraded);
+  if (plan.intent === 'draft_request') return finish(dialogue, text, offer(dialogue), mode, degraded);
+  if (plan.intent === 'clarify' || plan.route === 'unsupported') return finish(dialogue, text, reply('clarify'), mode, degraded);
+  const field = pendingField(dialogue);
+  if (dialogue.draft) return finish(dialogue, text, reply('ack'), mode, degraded);
+  if (field === 'previousAmount' && dialogue.caseState.usualAmount !== null) {
+    const amount = dialogue.caseState.usualAmount;
+    return finish(dialogue, text, pick(dialogue.language, [
+      `మామూలుగా ${amount} రూపాయలు అని చెప్పారు. గత నెల అసలు మొత్తం ఎంత? అదే అయితే “అదే మొత్తం” అనండి.`,
+      `आपने आम तौर पर ${amount} रुपये बताए। पिछले बिल की रकम कितनी थी? वही थी तो “वही रकम” कहें।`,
+      `You said it’s usually ${amount} rupees. How much was the actual previous bill? Say “same amount” if it was the same.`
+    ]), mode, degraded);
+  }
+  return finish(dialogue, text, field ? reply(field) : offer(dialogue), mode, degraded);
+}
+
+export function acceptDocument(input, document, slot, now = new Date()) {
+  const dialogue = structuredClone(input);
+  const state = dialogue.caseState;
+  if (!state) throw Error('Start the case before adding a document');
+  let evidenceName;
+  if (dialogue.workflow === 'electricity') {
+    if (document.type !== 'electricity_bill' || !['previous', 'current'].includes(slot)) throw Error('Bill period required');
+    dialogue.caseState = { ...state, bills: { ...state.bills, [slot]: cleanBill(document.bill) },
+      revision: state.revision + 1, confirmedRevision: null };
+    evidenceName = `bill_${slot}`;
+  } else if (document.type === 'official_notice') {
+    const noticeInstruction = ['contact_office', 'request_clarification', 'none', 'unknown'].includes(document.instruction)
+      ? document.instruction : 'unknown';
+    const patch = { documentType: document.type, documentSummary: document.summary, notice: 'available', noticeInstruction,
+      evidence: ['contact_office', 'request_clarification'].includes(noticeInstruction) ? fromDocument : 'citizen_report' };
+    if (noticeInstruction === 'contact_office') patch.instructionOffice = document.office || 'unknown';
+    dialogue.caseState = updateCase(state, patch);
+    evidenceName = 'notice_document';
+  } else {
+    dialogue.caseState = { ...state, revision: state.revision + 1, confirmedRevision: null };
+    evidenceName = 'supporting_document';
+  }
+  dialogue.evidence[evidenceName] = { source: fromDocument, time: now.toISOString(), revision: dialogue.caseState.revision };
+  dialogue.draft = null;
+  dialogue.offeredDraft = null;
+  return dialogue;
+}
+
+export function dialogueView(dialogue) {
+  const { workflow, caseState, language, evidence, draft } = dialogue;
+  return {
+    workflow, language, evidence, draft, facts: caseState?.fields || {}, revision: caseState?.revision ?? 0,
+    assessment: workflow === 'electricity' ? assess(caseState) : null,
+    route: workflow === 'pension' ? recommend(caseState).route : null
+  };
+}

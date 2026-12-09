@@ -1,20 +1,498 @@
-const $=id=>document.getElementById(id);let state=null,draft=null,pendingDoc=null,mode='fallback',config={},enabled=false,consented=false,busy=false,epoch=0,rec=null,recorder=null,stream=null,ctx=null,audio=null,timer=null,db=null,saveQueue=Promise.resolve(),lastReply=$('reply').textContent,resumeAfterNetwork=false,judgeEnglish='',assessment=null,awaitBillSlot=false,lastSpoken='',lastSpeechEnd=0,voiceOutput='Not played yet',voiceInput='Not captured yet',lastTranscript='';
-const status=(s,t)=>{document.body.dataset.state=s;$('status').textContent=t};const online=()=>navigator.onLine;const setNet=()=>{$('network').textContent=online()?'● online':'● offline';$('network').style.color=online()?'#17633a':'#934600'};
-const api=async(path,data)=>{let r=await fetch('/api/'+path,{method:data===undefined?'GET':'POST',headers:data instanceof FormData||data===undefined?{}:{'Content-Type':'application/json'},body:data===undefined?undefined:data instanceof FormData?data:JSON.stringify(data),signal:AbortSignal.timeout(40000)});if(!r.ok)throw Error('request');return r.json()};
-function openDB(){return new Promise((resolve,reject)=>{let req=indexedDB.open('sv4',1);req.onupgradeneeded=()=>req.result.createObjectStore('case');req.onsuccess=()=>resolve(req.result);req.onerror=reject})}function dbOp(action){return new Promise((resolve,reject)=>{if(!db)return reject(Error('no storage'));let tx=db.transaction('case','readwrite'),r=action(tx.objectStore('case'));tx.oncomplete=()=>resolve(r.result);tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error)})}function save(){if(!consented)return;let snap={state,draft,lastReply,mode,judgeEnglish,assessment};saveQueue=saveQueue.catch(()=>{}).then(()=>dbOp(s=>s.put(snap,'current'))).catch(()=>{status('paused','వివరాలు భద్రపరచడం సాధ్యం కాలేదు');});}function render(){ $('fields').textContent=JSON.stringify({reported:state?.fields||{},documentReadbacks:state?.bills||{},assessment},null,2);$('judgeEnglish').textContent=judgeEnglish;$('lastTranscript').textContent=lastTranscript||'No transcript yet';$('route').textContent=draft?draft.title.join(' / ')+' · Prepared · Not Submitted':'No confirmed draft · Not Submitted';$('mode').textContent='Mode: '+mode+' | '+(online()?'Online':'Offline')+' | Voice: '+(config.sarvam?'Sarvam configured (not verified)':'Browser fallback')+' | Last output: '+voiceOutput+' | Last input: '+voiceInput;$('print').disabled=!draft;setNet()}
-function stop(){epoch++;busy=false;clearTimeout(timer);if(rec){try{rec.abort()}catch{}rec=null}if(recorder&&recorder.state!=='inactive'){try{recorder.stop()}catch{}}recorder=null;stream?.getTracks().forEach(t=>t.stop());stream=null;ctx?.close().catch(()=>{});ctx=null;audio?.pause();audio=null;window.speechSynthesis?.cancel();}
-async function speak(text,{resume=true,cloud=true}={}){const e=epoch;lastReply=text;lastSpoken=text;$('reply').textContent=text;status('speaking','చెబుతున్నాను…');let played=false;if(consented&&config.sarvam&&online()&&cloud){try{let x=await api('tts',{text});if(e!==epoch)return;if(x.audio){audio=new Audio('data:audio/wav;base64,'+x.audio);await new Promise((resolve,reject)=>{audio.onended=resolve;audio.onerror=reject;audio.play().catch(reject);setTimeout(resolve,65000)});played=true;voiceOutput='Sarvam Bulbul'}}catch{voiceOutput='Sarvam failed'}}
- if(e!==epoch)return;if(!played&&window.speechSynthesis){voiceOutput='Browser speech synthesis';await new Promise(resolve=>{let u=new SpeechSynthesisUtterance(text);u.lang='te-IN';let v=speechSynthesis.getVoices().find(v=>v.lang.toLowerCase().startsWith('te'));if(v)u.voice=v;u.onend=resolve;u.onerror=resolve;speechSynthesis.speak(u);setTimeout(resolve,65000)})}if(e!==epoch)return;render();status('paused','సిద్ధంగా ఉంది');lastSpeechEnd=Date.now();if(resume&&enabled)timer=setTimeout(()=>{if(e===epoch)listen()},850)}
-async function listen(forceBrowser=false){if(!enabled||busy||!consented||!online())return;let e=epoch;status('listening','వింటున్నాను…');if(config.sarvam&&!forceBrowser&&navigator.mediaDevices&&window.MediaRecorder){try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});if(e!==epoch){stream?.getTracks().forEach(t=>t.stop());return}ctx=new AudioContext();let analyser=ctx.createAnalyser();ctx.createMediaStreamSource(stream).connect(analyser);recorder=new MediaRecorder(stream);let chunks=[],heard=false,quiet=0,started=Date.now(),buf=new Uint8Array(analyser.fftSize);recorder.ondataavailable=x=>chunks.push(x.data);recorder.onstop=async()=>{stream?.getTracks().forEach(t=>t.stop());ctx?.close().catch(()=>{});if(e!==epoch)return;if(!heard){stream=null;ctx=null;timer=setTimeout(()=>{if(e===epoch)listen()},350);return}busy=true;status('processing','అర్థం చేసుకుంటున్నాను…');try{let f=new FormData();f.append('consent','yes');f.append('file',new Blob(chunks,{type:chunks[0]?.type?.split(';')[0]||'audio/webm'}),'turn.webm');let x=await api('stt',f);if(e!==epoch)return;busy=false;if(x.text){voiceInput='Sarvam Saaras';turn(x.text)}else{voiceInput='Sarvam: empty transcript';render();listen()}}catch{if(e===epoch){busy=false;voiceInput='Sarvam request failed; trying browser';render();status('paused','ఆన్‌లైన్ వాయిస్ సేవ విఫలమైంది. పరికర వాయిస్ ప్రయత్నిస్తున్నాను.');listen(true)}}};recorder.start();function tick(){if(e!==epoch||recorder?.state!=='recording')return;analyser.getByteTimeDomainData(buf);let rms=Math.sqrt(buf.reduce((s,x)=>s+(x-128)**2,0)/buf.length);if(rms>4){heard=true;quiet=0}else quiet+=100;if((heard&&quiet>=2500)||Date.now()-started>15000){recorder.stop();return}timer=setTimeout(tick,100)}tick();return}catch{}}
- let SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){enabled=false;status('paused','ఈ బ్రౌజర్‌లో వాయిస్ అందుబాటులో లేదు.');return}rec=new SR();rec.lang='te-IN';rec.continuous=false;rec.interimResults=false;let got=false;rec.onresult=ev=>{if(e!==epoch)return;got=true;voiceInput='Browser speech recognition';turn(ev.results[0][0].transcript)};rec.onerror=ev=>{if(e!==epoch)return;voiceInput='Browser error: '+ev.error;render();if(['not-allowed','service-not-allowed','audio-capture','network'].includes(ev.error)){enabled=false;status('paused',({'not-allowed':'మైక్ అనుమతి లేదు. బ్రౌజర్ సెట్టింగ్స్ చూడండి.','service-not-allowed':'వాయిస్ సేవకు అనుమతి లేదు.','audio-capture':'మైక్ అందుబాటులో లేదు. ఇతర వాయిస్ యాప్ ఆపండి.','network':'వాయిస్ సేవ కనెక్షన్ సమస్య. మళ్లీ తాకండి.'})[ev.error])}};rec.onend=()=>{if(e===epoch&&enabled&&!got&&!busy)timer=setTimeout(()=>listen(true),700)};try{rec.start()}catch{status('paused','మైక్ ప్రారంభం కాలేదు');enabled=false}}
-const normEcho=t=>String(t).normalize('NFKC').toLowerCase().replace(/[\p{P}\p{S}\s]/gu,'');
-function isEcho(t){const n=normEcho(t),p=normEcho(lastSpoken);return Date.now()-lastSpeechEnd<12000&&n.length>=12&&n.length>=p.length*0.7&&p.includes(n);}
-async function turn(text,extra={}){if(busy||!consented)return;if(!extra.document&&isEcho(text)){stop();status('paused','సిద్ధంగా ఉంది');if(enabled)timer=setTimeout(listen,400);return;}lastTranscript=String(text).normalize('NFKC').replace(/[౦-౯०-९]/g,c=>String(c.charCodeAt(0)-(c.charCodeAt(0)>=0xC66?0xC66:0x966))).replace(/\b[A-Z]{5}\d{4}[A-Z]\b/gi,'[redacted]').replace(/\b[A-Z]{4}0[A-Z0-9]{6}\b/gi,'[redacted]').replace(/(?:\d[\s.\-–]*){6,}/g,'[redacted]').replace(/[^\s@]+@[^\s@]+/g,'[redacted]').replace(/\b(?=[A-Z0-9]{8,}\b)(?=[A-Z0-9]*\d)[A-Z0-9]+\b/gi,'[redacted]').slice(0,500);render();stop();let e=epoch;busy=true;if(/^(మళ్ళీ చెప్పండి|మళ్లీ చెప్పండి|repeat|repeat please)$/i.test(text.trim())){busy=false;await speak(lastReply);return}if(/^(ఆపు|ఆపండి|stop|pause)$/i.test(text.trim())){enabled=false;status('paused','ఆపాము');busy=false;return}if(/^(నా వివరాలు తొలగించు|delete my data)$/i.test(text.trim())){await erase();return}if(pendingDoc&&awaitBillSlot){const slot=/గత|పోయిన|previous|last/i.test(text)?'previous':/ఈ నెల|ఈసారి|current|this month/i.test(text)?'current':null;if(!slot){busy=false;await speak('ఇది గత బిల్లా, ఈ నెల బిల్లా?');return}pendingDoc.billSlot=slot;awaitBillSlot=false;busy=false;await speak('ఈ బిల్లు వివరాలు నమోదు చేయనా? అవును లేదా కాదు అనండి.');return}if(pendingDoc){if(/^(అవును|సరే|yes|ok|correct)[.!\s]*$/i.test(text.trim())){extra.document=pendingDoc;extra.documentConfirmed=true;pendingDoc=null;text=''}else{pendingDoc=null;busy=false;await speak('పత్రం వివరాలు భద్రపరచలేదు. అవసరమైతే మళ్ళీ ఫోటో తీసుకోండి.');return}}
- if(!online()){busy=false;enabled=false;status('offline','ఆఫ్‌లైన్ · కొత్త వివరాలు ఇంకా నమోదు కాలేదు');return}status('processing','అర్థం చేసుకుంటున్నాను…');try{let x=await api('converse',{state,text,...extra});if(e!==epoch)return;const sameRevision=state?.revision===x.state?.revision;state=x.state;judgeEnglish=x.english||'';assessment=x.assessment||null;draft=x.draft||(sameRevision?draft:null);mode=x.mode;if(x.reply)lastReply=x.reply;save();render();busy=false;if(x.silent||!x.reply){status('paused','సిద్ధంగా ఉంది');if(enabled)timer=setTimeout(listen,400);return;}if(x.endConversation)enabled=false;await speak(x.reply,{resume:!x.endConversation})}catch{if(e!==epoch)return;busy=false;enabled=false;status('paused','సేవ అందుబాటులో లేదు. మళ్ళీ ప్రయత్నించండి.')}}
-async function begin(){if(!consented){$('consent').showModal();return}enabled=true;stop();await speak(state?lastReply:'నమస్కారం! సహాయ వాణికి స్వాగతం. మీకు ఏం సహాయం కావాలి?')}
-$('allow').onclick=async()=>{consented=true;$('consent').close();save();begin()};$('decline').onclick=()=>{$('consent').close();status('paused','అనుమతి ఇవ్వలేదు')};$('orb').onclick=()=>{if(!consented)return begin();if(document.body.dataset.state==='speaking'||document.body.dataset.state==='processing'){stop();enabled=true;listen()}else if(enabled){enabled=false;stop();status('paused','ఆపాము')}else{enabled=true;stop();listen()}};$('pause').onclick=()=>{resumeAfterNetwork=false;enabled=!enabled;stop();enabled?listen():status('paused','ఆపాము')};$('close').onclick=()=>{resumeAfterNetwork=false;enabled=false;stop();status('paused','సంభాషణ ఆపాము. వివరాలు ఉంటాయి.')};$('camera').onclick=async()=>{if(!consented){$('consent').showModal();return}if(!config.gemini){stop();enabled=true;await speak('ఫోటో చదవడానికి సేవ అందుబాటులో లేదు. మీకు తెలిసిన వివరాలు మాటల్లో చెప్పండి.');return}stop();enabled=false;await speak('పత్రం మొత్తాన్ని కెమెరాలో చూపించండి. ఫోటోను ఆన్‌లైన్ పత్ర విశ్లేషణ సేవకు పంపడానికి అనుమతి కావాలి.',{resume:false});if(confirm('ఫోటోను Gemini సేవకు పంపవచ్చా? / Upload photo to cloud for analysis?'))$('photo').click();else{enabled=true;listen()}};
-$('photo').onchange=async()=>{let file=$('photo').files[0];$('photo').value='';if(!file){enabled=true;listen();return}let e=epoch;busy=true;status('processing','పత్రం చూస్తున్నాను…');try{let f=new FormData();f.append('consent','yes');f.append('workflow',state?.workflow||'pension');f.append('file',file);let x=await api('vision',f);if(e!==epoch)return;pendingDoc=x.clear?x.document:null;awaitBillSlot=!!(pendingDoc?.bill);busy=false;enabled=true;await speak(x.reply+(awaitBillSlot?' ఇది గత బిల్లా, ఈ నెల బిల్లా?':''))}catch{if(e!==epoch)return;busy=false;enabled=true;await speak('పత్రం చదవలేకపోయాను. మరోసారి ప్రయత్నించండి.')}};
-$('handle').onclick=()=>{enabled=false;stop();status('paused','ఆపాము');$('drawer').showModal();render()};$('hide').onclick=()=>$('drawer').close();$('newCase').onclick=async()=>{if(!confirm('Start a new case and replace the saved case?'))return;lastTranscript='';stop();pendingDoc=null;awaitBillSlot=false;state=null;draft=null;assessment=null;judgeEnglish='';lastReply='నమస్కారం! మీకు ఏం సహాయం కావాలి?';save();render();$('drawer').close();if(consented)begin()};let sy=0;document.addEventListener('touchstart',e=>sy=e.touches[0].clientY,{passive:true});document.addEventListener('touchend',e=>{if(sy-e.changedTouches[0].clientY>100&&sy>innerHeight*.65&&!$('drawer').open){$('drawer').showModal();render()}},{passive:true});$('assist').onsubmit=e=>{e.preventDefault();let t=$('typed').value;$('typed').value='';if(!consented){$('drawer').close();$('consent').showModal();return}turn(t)};$('review').onclick=()=>{stop();enabled=false;speak(draft?draft.telugu+' '+draft.checklist.map(x=>x[1]).join(' '):lastReply,{resume:false,cloud:false})};async function erase(){lastTranscript='';resumeAfterNetwork=false;enabled=false;stop();pendingDoc=null;awaitBillSlot=false;state=null;draft=null;judgeEnglish='';assessment=null;lastReply='నమస్కారం! మీకు ఏం సహాయం కావాలి?';await saveQueue.catch(()=>{});try{await dbOp(s=>s.delete('current'));}catch{status('paused','స్థానిక వివరాలు తొలగించలేకపోయాము');return}consented=false;render();$('reply').textContent=lastReply;status('paused','వివరాలు తొలగించాము');} $('erase').onclick=erase;
-$('print').onclick=async()=>{if(!draft)return;let p=$('paper');p.replaceChildren();for(let i=0;i<2;i++){let sheet=document.createElement('article');sheet.className='sheet';let h=document.createElement('h1');h.textContent='Sahaya Vaani · సహాయ వాణి';let body=document.createElement('p');body.textContent=i===0?`${draft.date}\n${draft.title.join(' / ')}\nPrepared · Not Submitted\n\n${draft.english}\n\n${draft.telugu}\n\n${draft.details}\n\n${draft.checklist.map(x=>x.join('\n')).join('\n\n')}\n\n${draft.qualifier}\n${draft.qualifierTe}\n${draft.officialPortal} · ${draft.channel}`:`Operator / Sachivalayam Summary Slip\n\n${draft.operatorSlip}\n\n${draft.details}\n\nSources: ${draft.sourceIds.join(', ')}`;sheet.append(h,body);if(i===1&&online()){try{let x=await api('qr',{text:'Sahaya Vaani | Prepared not submitted | '+draft.route+' | '+(state?.fields?.pensionType||'unknown')+' | Missed months: '+(state?.fields?.missedMonths||'unknown')+' | '+draft.officialPortal});let img=document.createElement('img');img.className='qr';img.src=x.image;sheet.append(img);await img.decode()}catch{}}p.append(sheet)}window.print()};
-window.addEventListener('offline',()=>{resumeAfterNetwork=enabled;enabled=false;stop();setNet();save();status('offline','ఇంటర్నెట్ లేదు · భద్రపరిచిన వివరాలు అందుబాటులో ఉన్నాయి');$('reply').textContent='ఇంటర్నెట్ లేదు. మళ్ళీ కనెక్షన్ వచ్చాక కొనసాగిద్దాం.';new Audio('/offline.wav').play().catch(()=>{})});window.addEventListener('online',async()=>{setNet();try{config=await api('config')}catch{}if(consented&&resumeAfterNetwork){enabled=true;stop();speak('ఇంటర్నెట్ వచ్చింది. '+lastReply)}resumeAfterNetwork=false; });
-try{db=await openDB();let saved=await dbOp(s=>s.get('current'));if(saved){({state,draft,lastReply,mode}=saved);judgeEnglish=saved.judgeEnglish||'';assessment=saved.assessment||null;$('reply').textContent=lastReply}}catch{status('paused','స్థానిక నిల్వ అందుబాటులో లేదు')}try{config=await api('config')}catch{}render();if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});if(online()){$('consent').showModal();}else status('offline','ఆఫ్‌లైన్ · భద్రపరిచిన వివరాలు చూడండి');
+import { captureAudio, captureBrowser, looksLikeEcho, normalizeSpeech, playAudio, speakDevice, VoiceError } from './voice.js';
+
+const $ = id => document.getElementById(id);
+const savedKey = 'sahaya-vaani-rc6-saved-case';
+let config = {};
+let session = null;
+let view = {};
+let voiceMode = null;
+let active = false;
+let current = null;
+let pendingSequence = null;
+let sequence = 0;
+let sync = Promise.resolve();
+let lastReply = null;
+let lastPlayed = null;
+let playbackEnded = 0;
+let currentMode = 'limited';
+let outputProvider = '—';
+let inputProvider = '—';
+let savedView = null;
+let approval = null;
+let refreshAfterNetwork = false;
+
+const localized = {
+  greet: ['నమస్కారం! మీకు ఏం సహాయం కావాలి?', 'नमस्कार! मैं आपकी क्या मदद करूँ?', 'Hello! How can I help?'],
+  listening: ['వింటున్నాను…', 'सुन रहा हूँ…', 'Listening…'],
+  thinking: ['అర్థం చేసుకుంటున్నాను…', 'समझ रहा हूँ…', 'Thinking…'],
+  speaking: ['చెబుతున్నాను…', 'जवाब दे रहा हूँ…', 'Speaking…'],
+  paused: ['ఆపాము. మళ్లీ తాకి కొనసాగించండి.', 'रुक गया। जारी रखने के लिए फिर दबाएँ।', 'Paused. Tap to continue.'],
+  ready: ['సిద్ధంగా ఉంది.', 'तैयार है।', 'Ready.'],
+  silent: ['మీ మాట వినిపించలేదు. సిద్ధంగా ఉన్నప్పుడు తాకండి.', 'कुछ सुनाई नहीं दिया। तैयार होने पर दबाएँ।', 'I didn’t hear you. Tap when you’re ready.'],
+  offline: ['ఇంటర్నెట్ కనెక్షన్ లేదు. తిరిగి వచ్చినప్పుడు కొనసాగించండి.', 'इंटरनेट नहीं है। कनेक्शन मिलने पर जारी रखें।', 'There’s no internet connection. Continue when it returns.'],
+  connected: ['ఇంటర్నెట్ తిరిగి వచ్చింది. కొనసాగించడానికి తాకండి.', 'इंटरनेट लौट आया। जारी रखने के लिए दबाएँ।', 'Connection restored. Tap to continue.'],
+  permission: ['మైక్ అనుమతిని తనిఖీ చేసి మళ్లీ ప్రయత్నించండి.', 'माइक की अनुमति जाँचकर फिर कोशिश करें।', 'Check microphone permission and try again.'],
+  noMic: ['మైక్ అందుబాటులో లేదు. టెక్స్ట్ ద్వారా కొనసాగించవచ్చు.', 'माइक उपलब्ध नहीं है। आप लिखकर आगे बढ़ सकते हैं।', 'The microphone is unavailable. You can continue with assisted text.'],
+  noVoice: ['వాయిస్ వినిపించలేదు. సమాధానం తెరపై ఉంది.', 'आवाज़ नहीं चली। जवाब स्क्रीन पर है।', 'Audio did not play. The reply is on screen.'],
+  retry: ['సేవ అందుబాటులో లేదు. ముందు చెప్పిన వివరాలు అలాగే ఉన్నాయి. మళ్లీ ప్రయత్నించండి.', 'सेवा उपलब्ध नहीं है। पहले की जानकारी सुरक्षित है। फिर कोशिश करें।', 'That service is unavailable. You can retry with the case still open.'],
+  expired: ['ఈ సెషన్ ముగిసింది. కొత్త సెషన్ ప్రారంభించండి.', 'यह सत्र समाप्त हो गया। नया सत्र शुरू करें।', 'This session expired. Start a new session to continue.'],
+  limited: ['సంభాషణ సేవ అందుబాటులో లేదు. ఇప్పుడు పరిమిత సహాయం మాత్రమే.', 'बातचीत की सेवा उपलब्ध नहीं है। अभी सीमित सहायता है।', 'The conversation service is unavailable. I’m using limited assistance.'],
+  noVision: ['పత్రం చదివే సేవ అందుబాటులో లేదు. మీకు తెలిసిన వివరాలు చెప్పవచ్చు.', 'दस्तावेज़ पढ़ने की सेवा उपलब्ध नहीं है। आप जानकारी बता सकते हैं।', 'Document analysis is unavailable. You can tell me the details you know.'],
+  caseFirst: ['ముందుగా మీ సమస్య చెప్పండి.', 'पहले अपनी समस्या बताइए।', 'Tell me what happened first.'],
+  documentAdded: ['పత్రం వివరాలను జోడించాను.', 'दस्तावेज़ की जानकारी जोड़ दी।', 'I added the document details you reviewed.'],
+  saved: ['ఈ పరికరంలో కేసు కాపీ భద్రపరిచాను.', 'इस डिवाइस पर केस की कॉपी सहेज दी।', 'I saved a case copy on this device.'],
+  deleted: ['స్థానిక కేసు కాపీ తొలగించాను.', 'इस डिवाइस पर केस की कॉपी हटा दी।', 'I removed the saved copy from this device.']
+};
+
+const language = () => view.language || ($('language').value !== 'unknown' ? $('language').value : 'te-IN');
+const message = key => localized[key][language() === 'te-IN' ? 0 : language() === 'hi-IN' ? 1 : 2];
+const open = dialog => { if (!dialog.open) dialog.showModal(); };
+
+function status(state, key) {
+  document.body.dataset.state = state;
+  $('status').textContent = message(key);
+  $('pause').setAttribute('aria-label', active ? 'ఆపండి · Pause voice' : 'కొనసాగించండి · Resume voice');
+}
+
+function render() {
+  $('network').textContent = navigator.onLine ? 'Online' : 'Offline';
+  $('route').textContent = view.draft ? view.draft.title.join(' / ') + ' · Prepared · Not submitted'
+    : view.workflow === 'electricity' ? 'Electricity billing' : view.workflow === 'pension' ? 'Stopped pension' : 'No active case';
+  $('mode').textContent = currentMode === 'contextual' ? 'Contextual model · civic guidance checked by the application'
+    : 'Limited assistance · live contextual model inactive for this turn';
+  $('providers').textContent = `Input: ${inputProvider} · Output: ${outputProvider}`;
+  $('fields').textContent = JSON.stringify({
+    revision: view.revision, facts: view.facts, evidence: view.evidence, assessment: view.assessment,
+    route: view.route, ...(savedView ? { savedCopy: savedView } : {})
+  }, null, 2);
+  $('print').disabled = !view.draft;
+  $('save').disabled = !view.workflow;
+  $('restore').disabled = !readSaved();
+}
+
+async function api(path, data, { signal, headers = {}, id = session } = {}) {
+  const requestHeaders = { ...headers };
+  if (id) requestHeaders.Authorization = 'Bearer ' + id;
+  if (data !== undefined && !(data instanceof FormData)) requestHeaders['Content-Type'] = 'application/json';
+  const timeout = AbortSignal.timeout(22000);
+  const res = await fetch('/api/' + path, {
+    method: data === undefined ? 'GET' : 'POST', headers: requestHeaders,
+    body: data instanceof FormData || data === undefined ? data : JSON.stringify(data),
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout
+  });
+  const value = await res.json();
+  if (!res.ok) throw Object.assign(new Error(value.error), value, { status: res.status });
+  return value;
+}
+
+function adopt(result) {
+  if (Number.isInteger(result.version) && result.version >= (view.version || 0)) view = result;
+  if (result.mode && result.mode !== 'local') currentMode = result.mode;
+  render();
+}
+
+function beginWork() {
+  current?.abort();
+  current = new AbortController();
+  return current.signal;
+}
+
+function stopWork({ keepActive = false } = {}) {
+  if (!keepActive) active = false;
+  const id = session;
+  const cancelSequence = pendingSequence;
+  current?.abort();
+  current = null;
+  if (id && cancelSequence !== null) {
+    sync = sync.catch(() => {}).then(async () => {
+      try {
+        const result = await api('session/cancel', { sequence: cancelSequence }, { id });
+        if (session === id) adopt(result);
+      } catch (error) {
+        if (session === id && error.current) adopt(error.current);
+      }
+    });
+  }
+  status('paused', 'paused');
+}
+
+async function mutate(path, data, signal) {
+  await sync;
+  signal.throwIfAborted();
+  const next = ++sequence;
+  const id = session;
+  pendingSequence = next;
+  try {
+    const result = await api(path, { ...data, sequence: next, version: view.version }, { signal, id });
+    signal.throwIfAborted();
+    if (id === session) adopt(result);
+    return result;
+  } catch (error) {
+    if (id === session && !signal.aborted && error.current) adopt(error.current);
+    throw error;
+  } finally {
+    if (pendingSequence === next) pendingSequence = null;
+  }
+}
+
+async function speak(text, signal, { version, lang = language(), cue = false } = {}) {
+  if (!text) return;
+  signal.throwIfAborted();
+  $('reply').textContent = text;
+  $('reply').lang = lang.slice(0, 2);
+  $('drawerReply').textContent = text;
+  $('drawerReply').lang = lang.slice(0, 2);
+  if (voiceMode === 'text' && !cue) return;
+  status('speaking', 'speaking');
+  outputProvider = 'Unavailable';
+  if (voiceMode === 'cloud' && config.sarvam && version !== undefined) {
+    try {
+      const result = await api('tts', { version }, { signal });
+      if (result.audio) {
+        await playAudio(result.audio, signal);
+        outputProvider = 'Sarvam Bulbul';
+      }
+    } catch { signal.throwIfAborted(); }
+  }
+  if (outputProvider === 'Unavailable') {
+    const spoken = await speakDevice(text, lang, signal, voiceMode === 'browser');
+    if (spoken) outputProvider = voiceMode === 'browser' ? 'Browser speech synthesis' : 'On-device speech synthesis';
+  }
+  signal.throwIfAborted();
+  lastPlayed = text;
+  playbackEnded = performance.now();
+  render();
+  if (outputProvider === 'Unavailable') status('paused', 'noVoice');
+}
+
+async function hear(signal) {
+  if (voiceMode === 'cloud' && config.sarvam) {
+    const sound = await captureAudio(signal);
+    if (!sound) return '';
+    const body = new FormData();
+    body.append('file', sound, 'turn');
+    const recognized = await api('stt', body, { signal, headers: {
+      'X-Sahaya-Consent': 'speech', 'X-Sahaya-Language': $('language').value
+    } });
+    if (!recognized.available) throw new VoiceError('stt_unavailable');
+    inputProvider = 'Sarvam Saaras';
+    return recognized.text || '';
+  }
+  if (voiceMode === 'browser') {
+    inputProvider = 'Browser speech recognition';
+    return captureBrowser($('language').value === 'unknown' ? language() : $('language').value, signal);
+  }
+  throw new VoiceError('capture_unsupported');
+}
+
+async function recover(error, signal) {
+  if (signal.aborted) return;
+  active = false;
+  let key = !navigator.onLine ? 'offline' : 'retry';
+  if (['NotAllowedError', 'SecurityError'].includes(error.name) ||
+      ['not-allowed', 'service-not-allowed'].includes(error.code)) key = 'permission';
+  if (['NotFoundError', 'NotReadableError'].includes(error.name) ||
+      ['audio-capture', 'capture_unsupported'].includes(error.code)) key = 'noMic';
+  if (error.status === 401) {
+    session = null;
+    key = 'expired';
+  }
+  try { await speak(message(key), signal, { cue: true }); }
+  catch { if (signal.aborted) return; }
+  if (outputProvider !== 'Unavailable') status('paused', key);
+}
+
+const commands = {
+  stop: /^(?:stop|pause|stop listening|ఆపు|ఆపండి|చాలు|रुको|रुकिए|बंद करो)$/iu,
+  repeat: /^(?:repeat(?: please)?|say that again|మళ్?ళీ చెప్పండి|మళ్ళీ చెప్పండి|దయచేసి మళ్లీ చెప్పండి|फिर से कहिए|दोहराइए)$/iu,
+  resume: /^(?:resume|continue|కొనసాగించండి|जारी रखें)$/iu
+};
+
+async function doTurn(text, signal) {
+  const command = normalizeSpeech(text);
+  if (commands.stop.test(command)) {
+    active = false;
+    status('paused', 'paused');
+    return;
+  }
+  if (commands.repeat.test(command)) {
+    if (lastReply) await speak(lastReply.reply, signal, {
+      version: lastReply.version === view.version ? lastReply.version : undefined, lang: lastReply.language
+    });
+    return;
+  }
+  if (commands.resume.test(command)) {
+    active = voiceMode !== 'text' && (voiceMode !== 'cloud' || config.sarvam);
+    return;
+  }
+
+  status('processing', 'thinking');
+  const result = await mutate('converse', { text }, signal);
+  lastReply = result;
+  if (result.degraded) {
+    $('mode').textContent = message('limited');
+    await speak(message('limited'), signal, { cue: true });
+  }
+  await speak(result.reply, signal, { version: result.version, lang: result.language });
+}
+
+async function listen(signal) {
+  let silence = 0;
+  while (active && !signal.aborted && navigator.onLine && !document.hidden) {
+    status('listening', 'listening');
+    const text = await hear(signal);
+    signal.throwIfAborted();
+    if (!text || (lastPlayed && looksLikeEcho(text, lastPlayed, performance.now() - playbackEnded))) {
+      if (++silence >= 2) {
+        active = false;
+        await speak(message('silent'), signal, { cue: true });
+        status('paused', 'silent');
+        return;
+      }
+    } else {
+      silence = 0;
+      await doTurn(text, signal);
+    }
+    if (active && !signal.aborted) {
+      await new Promise(resolve => {
+        const finish = () => { clearTimeout(timer); signal.removeEventListener('abort', finish); resolve(); };
+        const timer = setTimeout(finish, 600);
+        signal.addEventListener('abort', finish, { once: true });
+      });
+    }
+  }
+  if (!signal.aborted && outputProvider !== 'Unavailable' && !navigator.onLine) status('paused', 'offline');
+}
+
+function run(work) {
+  const signal = beginWork();
+  return work(signal).catch(error => recover(error, signal));
+}
+
+async function begin(mode) {
+  voiceMode = mode;
+  const result = await api('session', { cloud: mode === 'cloud', language: $('language').value }, { id: null });
+  session = result.id;
+  sequence = 0;
+  view = result;
+  currentMode = 'limited';
+  lastReply = null;
+  $('consent').close();
+  render();
+  if (mode === 'text' || (mode === 'cloud' && !config.sarvam)) {
+    open($('drawer'));
+    $('typed').focus();
+    return;
+  }
+  active = true;
+  await run(async signal => {
+    await speak(result.greeting || message('greet'), signal, { version: result.version, lang: result.language });
+    await listen(signal);
+  });
+}
+
+function resume() {
+  if (!session) return open($('consent'));
+  if (voiceMode === 'text' || (voiceMode === 'cloud' && !config.sarvam)) {
+    open($('drawer'));
+    $('typed').focus();
+    return;
+  }
+  stopWork();
+  active = true;
+  run(async signal => { await sync; await listen(signal); });
+}
+
+const buttonStart = mode => async event => {
+  event.currentTarget.disabled = true;
+  const button = event.currentTarget;
+  try { await begin(mode); }
+  catch { $('consent').close(); status('paused', 'retry'); }
+  finally { button.disabled = false; }
+};
+
+$('allowCloud').onclick = buttonStart('cloud');
+$('allowBrowser').onclick = buttonStart('browser');
+$('allowText').onclick = buttonStart('text');
+$('decline').onclick = () => $('consent').close();
+$('orb').onclick = () => active && document.body.dataset.state === 'listening' ? stopWork() : resume();
+$('pause').onclick = () => active ? stopWork() : resume();
+$('close').onclick = () => stopWork();
+$('handle').onclick = () => { stopWork(); open($('drawer')); };
+$('hide').onclick = () => $('drawer').close();
+
+$('assist').onsubmit = event => {
+  event.preventDefault();
+  const text = $('typed').value.trim();
+  if (!text) return;
+  if (!session) { $('drawer').close(); open($('consent')); return; }
+  $('typed').value = '';
+  stopWork();
+  run(async signal => {
+    await doTurn(text, signal);
+    if (active) await listen(signal);
+    else if (voiceMode === 'text') status('paused', 'ready');
+  });
+};
+$('review').onclick = () => {
+  stopWork();
+  if (lastReply) run(signal => speak(lastReply.reply, signal, {
+    version: lastReply.version === view.version ? lastReply.version : undefined, lang: lastReply.language
+  }));
+};
+
+function requestApproval(kind, label, details, token = null, slot = false) {
+  approval = { kind, token };
+  $('approvalTitle').textContent = label;
+  $('approvalDetails').textContent = details;
+  $('billPeriod').hidden = !slot;
+  open($('approval'));
+}
+
+$('camera').onclick = () => {
+  if (!session) return open($('consent'));
+  stopWork();
+  if (!config.vision || !view.workflow) {
+    run(signal => speak(message(config.vision ? 'caseFirst' : 'noVision'), signal, { cue: true }));
+    return;
+  }
+  requestApproval('upload', 'పత్రం పంపాలా? · Send a photo for analysis?',
+    'With your approval, the next selected photo will be sent to Gemini. Use a synthetic document.');
+};
+
+$('photo').onchange = () => {
+  const file = $('photo').files[0];
+  $('photo').value = '';
+  if (!file || !session) return;
+  run(async signal => {
+    await sync;
+    signal.throwIfAborted();
+    const next = ++sequence;
+    pendingSequence = next;
+    const body = new FormData();
+    body.append('file', file);
+    let result;
+    try {
+      result = await api('vision', body, { signal, headers: {
+        'X-Sahaya-Consent': 'photo', 'X-Sahaya-Version': String(view.version), 'X-Sahaya-Sequence': String(next)
+      } });
+      signal.throwIfAborted();
+      adopt(result);
+    } finally {
+      if (pendingSequence === next) pendingSequence = null;
+    }
+    await speak(result.reply, signal, { version: result.version, lang: 'te-IN' });
+    if (result.approval) requestApproval('document', 'Review the extracted details',
+      result.proposal.summary || Object.entries(result.proposal.bill || {}).map(([k,v]) => `${k}: ${v}`).join(' · '),
+      result.approval, !!result.proposal.bill);
+  });
+};
+
+$('save').onclick = () => {
+  stopWork();
+  run(async signal => {
+    const result = await mutate('save/request', {}, signal);
+    requestApproval('save', 'ఈ పరికరంలో భద్రపరచాలా? · Save a copy on this device?',
+      'This stores case facts, evidence and any draft in this browser. It does not store audio, photos or the conversation transcript.',
+      result.approval);
+  });
+};
+
+$('approve').onclick = () => {
+  const selected = approval;
+  approval = null;
+  $('approval').close();
+  if (!selected) return;
+  if (selected.kind === 'upload') return $('photo').click();
+  run(async signal => {
+    if (selected.kind === 'document') {
+      await mutate('document/approve', { approval: selected.token, slot: $('billSlot').value }, signal);
+      await speak(message('documentAdded'), signal, { cue: true });
+    } else if (selected.kind === 'save') {
+      const result = await mutate('save/approve', { approval: selected.token }, signal);
+      localStorage.setItem(savedKey, JSON.stringify(result.saved));
+      render();
+      await speak(message('saved'), signal, { cue: true });
+    }
+  });
+};
+function rejectApproval() {
+  const selected = approval;
+  approval = null;
+  $('approval').close();
+  if (selected?.token && session) api('approval/reject', { approval: selected.token, version: view.version }).catch(() => {});
+}
+$('reject').onclick = rejectApproval;
+$('approval').addEventListener('cancel', rejectApproval);
+
+function readSaved() {
+  try { return JSON.parse(localStorage.getItem(savedKey) || 'null'); }
+  catch { return null; }
+}
+
+$('restore').onclick = () => { savedView = readSaved(); render(); };
+async function closeSession() {
+  const id = session;
+  stopWork();
+  await sync;
+  session = null;
+  view = {};
+  lastReply = null;
+  $('drawerReply').textContent = '';
+  render();
+  if (id) await api('session/delete', {}, { id });
+}
+$('erase').onclick = async () => {
+  try {
+    localStorage.removeItem(savedKey);
+    savedView = null;
+    await closeSession();
+    $('reply').textContent = message('deleted');
+  } catch {
+    $('reply').textContent = 'Could not reach the server. Any open session expires automatically.';
+  }
+};
+$('newCase').onclick = async () => {
+  try { await closeSession(); }
+  catch { status('paused', 'retry'); }
+  $('drawer').close();
+  open($('consent'));
+};
+
+$('print').onclick = () => {
+  if (!view.draft) return;
+  const draft = view.draft;
+  const paper = $('paper');
+  const contents = [draft.date, ...draft.title, 'Prepared · Not submitted', '',
+    draft.english, draft.telugu, '', draft.details, '',
+    ...draft.checklist.map(item => item.join('\n')), draft.qualifier, draft.qualifierTe,
+    '', draft.operatorSlip, [draft.officialPortal, draft.channel].filter(Boolean).join(' · ')
+  ].filter(x => x !== undefined).join('\n');
+  const sheet = document.createElement('article');
+  sheet.className = 'sheet';
+  sheet.textContent = contents;
+  paper.replaceChildren(sheet);
+  window.print();
+};
+
+window.addEventListener('offline', () => {
+  refreshAfterNetwork = Boolean(session);
+  stopWork();
+  render();
+  run(signal => speak(message('offline'), signal, { cue: true }));
+});
+window.addEventListener('online', () => {
+  render();
+  if (!refreshAfterNetwork) return;
+  refreshAfterNetwork = false;
+  run(async signal => {
+    if (session) adopt(await api('session', undefined, { signal }));
+    await speak(message('connected'), signal, { cue: true });
+  });
+});
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopWork(); });
+
+try { config = await api('config', undefined, { id: null }); } catch { status('paused', 'retry'); }
+$('allowCloud').hidden = !config.contextual && !config.sarvam;
+render();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
