@@ -1,0 +1,50 @@
+{
+  "version": "0.2.0",
+  "reviewedOn": "2026-12-07",
+  "jurisdiction": "Andhra Pradesh, India",
+  "sources": [
+    {
+      "id": "KB-001",
+      "url": "https://sspensions.ap.gov.in/",
+      "status": "informational",
+      "fact": "NTR Bharosa is the state social security pension scheme."
+    },
+    {
+      "id": "KB-002",
+      "url": "https://sspensions.ap.gov.in/SSP/Documents/GO%20MS%2043%2013.06.2024.pdf",
+      "date": "2024-06-13",
+      "status": "dated_information",
+      "fact": "GO Ms No 43 sets old age pension at Rs 4000 monthly after the July 2024 transition; do not infer individual entitlement or arrears."
+    },
+    {
+      "id": "KB-003",
+      "url": "https://annamayya.ap.gov.in/service/spandana/",
+      "sourceUpdated": "2026-10-07",
+      "status": "routing_allowed",
+      "fact": "District government lists 1902, GSWS, web/mobile and district grievance channels.",
+      "channel": "1902"
+    },
+    {
+      "id": "KB-004",
+      "url": "https://pgrs.ap.gov.in/",
+      "status": "routing_allowed",
+      "fact": "Official grievance portal shows registration, reference number and updates; citizen authentication includes Aadhaar/VID, CAPTCHA and OTP. No integration verified.",
+      "portal": "https://pgrs.ap.gov.in/"
+    },
+    {
+      "id": "KB-005",
+      "url": "https://gramawardsachivalayam.ap.gov.in/GSWS/downloads/SOP_for_6Step_Validation.pdf",
+      "status": "historical_background_only",
+      "fact": "2020 general welfare SOP recognises record errors and shared meters; current pension-specific applicability not established."
+    }
+  ],
+  "blockedRules": [
+    "exact stop codes",
+    "individual eligibility",
+    "automatic bank/NPCI diagnosis",
+    "unverified electricity thresholds",
+    "mandatory biometric visits inferred from symptoms",
+    "guaranteed restoration date",
+    "automatic official filing"
+  ]
+}
