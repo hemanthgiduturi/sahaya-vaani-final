@@ -26,6 +26,7 @@
     <button class="handle" id="handle" aria-label="Case, text and privacy controls">⌃</button>
   </main>
   <input id="photo" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+  <input id="photoCapture" type="file" accept="image/*" capture="environment" hidden>
   <dialog id="drawer">
     <button id="hide" class="right" aria-label="Close case view">×</button>
     <h2>Case and Judge View</h2>
@@ -41,12 +42,42 @@
     </form>
     <p id="drawerReply" aria-live="polite"></p>
     <dl id="fields"></dl>
+    <ul id="guidanceSources" aria-label="Sources used for this guidance"></ul>
+    <section id="demoActions" aria-labelledby="demoHeading">
+      <h3 id="demoHeading">Demo submission and status</h3>
+      <p class="small">The demo service is separate from the electricity provider and government.</p>
+      <div id="demoButtons" hidden>
+        <button id="demoReview">Review demo submission</button>
+        <button id="demoSend" disabled>Submit to demo service</button>
+        <button id="demoRefuse" disabled>Cancel demo submission</button>
+      </div>
+      <div id="demoReceipt" role="status" hidden>
+        <p><strong>DEMO acknowledgement</strong></p>
+        <p id="receiptStatus"></p>
+        <p id="receiptReference"></p>
+        <p id="receiptTime"></p>
+      </div>
+      <form id="demoLookup">
+        <label>DEMO reference <input id="demoLookupReference" autocomplete="off" spellcheck="false" maxlength="37" placeholder="DEMO-…"></label>
+        <button>Check demo status</button>
+      </form>
+      <p id="demoLookupMessage" role="status"></p>
+    </section>
     <button id="review">Read last reply</button>
     <button id="print" disabled>Print bilingual draft</button>
     <button id="save" disabled>Review before saving</button>
     <button id="restore" disabled>View saved copy</button>
     <button id="newCase">Start a new case</button>
     <button id="erase">Delete session and saved copy</button>
+    <details>
+      <summary>Synthetic electricity bills</summary>
+      <ul>
+        <li><a href="/demo/previous-bill.png" download>Previous bill · ₹400</a></li>
+        <li><a href="/demo/current-bill.png" download>Current bill · ₹1,800</a></li>
+        <li><a href="/demo/unreadable-bill.png" download>Unreadable bill</a></li>
+        <li><a href="/demo/printable-bills.pdf" download>Printable bill pair</a></li>
+      </ul>
+    </details>
     <details id="advanced">
       <summary>Advanced voice diagnostics</summary>
       <p id="providers" class="small"></p>
@@ -67,7 +98,7 @@
       <button id="auditionPlay" disabled>Play synthetic sample</button>
       <p id="auditionStatus" role="status"></p>
     </details>
-    <p class="small">Draft assistance. No official submissions. Use synthetic case details and documents.</p>
+    <p class="small">Draft assistance and demo submissions. No official submissions. Use synthetic case details and documents.</p>
   </dialog>
   <dialog id="consent">
     <h2>సహాయ వాణి · Start a session</h2>
@@ -83,9 +114,10 @@
     <h2 id="approvalTitle"></h2>
     <p id="approvalDetails"></p>
     <div id="billPeriod" hidden>
-      <label>Bill period <select id="billSlot"><option value="current">Current</option><option value="previous">Previous</option></select></label>
+      <label>Bill period <select id="billSlot"><option value="">Choose the bill…</option><option value="current">Current</option><option value="previous">Previous</option></select></label>
     </div>
     <button id="approve">Confirm</button>
+    <button id="takePhoto" hidden>Take a photo</button>
     <button id="reject">Cancel</button>
   </dialog>
   <section id="paper" hidden></section>

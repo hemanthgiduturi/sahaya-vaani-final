@@ -1,0 +1,23 @@
+{
+  "version": "1.0.0",
+  "asOf": "2026-12-09",
+  "jurisdiction": "IN-AP",
+  "sources": [
+    {"id":"APERC","authority":"Andhra Pradesh Electricity Regulatory Commission","url":"https://aperc.gov.in/","attemptedOn":"2026-12-09","retrievedOn":null,"status":"access_blocked","scope":"Regulations, tariff orders, consumer grievance redressal and Electricity Ombudsman"},
+    {"id":"APEPDCL","authority":"Eastern Power Distribution Company of Andhra Pradesh","url":"https://www.apepdcl.in/","attemptedOn":"2026-12-09","retrievedOn":null,"status":"access_blocked","scope":"APEPDCL consumer bills and complaint services"},
+    {"id":"APCPDCL","authority":"Central Power Distribution Company of Andhra Pradesh","url":"https://www.apcpdcl.in/","attemptedOn":"2026-12-09","retrievedOn":null,"status":"access_blocked","scope":"APCPDCL consumer bills and complaint services"},
+    {"id":"APSPDCL","authority":"Southern Power Distribution Company of Andhra Pradesh","url":"https://www.apspdcl.in/","attemptedOn":"2026-12-09","retrievedOn":null,"status":"access_blocked","scope":"APSPDCL consumer bills and complaint services"},
+    {"id":"MOP","authority":"Ministry of Power","url":"https://powermin.gov.in/","attemptedOn":"2026-12-09","retrievedOn":null,"status":"access_blocked","scope":"Electricity consumer rights rules and amendments"},
+    {"id":"INDIA_CODE","authority":"India Code","url":"https://www.indiacode.nic.in/","attemptedOn":"2026-12-09","retrievedOn":null,"status":"access_blocked","scope":"Electricity Act and subordinate legislation"},
+    {"id":"CEA","authority":"Central Electricity Authority","url":"https://cea.nic.in/","attemptedOn":"2026-12-09","retrievedOn":null,"status":"access_blocked","scope":"Metering regulations and applicability"}
+  ],
+  "entries": [
+    {"id":"apepdcl-complaint","topics":["complaint_route","documents","next_steps"],"jurisdiction":"IN-AP","provider":"APEPDCL","applicability":"Consumer whose bill identifies APEPDCL.","sourceId":"APEPDCL","status":"unverified","limitation":"Registration channel, required documents, fees and timelines not verified."},
+    {"id":"apcpdcl-complaint","topics":["complaint_route","documents","next_steps"],"jurisdiction":"IN-AP","provider":"APCPDCL","applicability":"Consumer whose bill identifies APCPDCL.","sourceId":"APCPDCL","status":"unverified","limitation":"Registration channel, required documents, fees and timelines not verified."},
+    {"id":"apspdcl-complaint","topics":["complaint_route","documents","next_steps"],"jurisdiction":"IN-AP","provider":"APSPDCL","applicability":"Consumer whose bill identifies APSPDCL.","sourceId":"APSPDCL","status":"unverified","limitation":"Registration channel, required documents, fees and timelines not verified."},
+    {"id":"aperc-escalation","topics":["escalation","timeline","fees"],"jurisdiction":"IN-AP","provider":null,"applicability":"AP consumer with an unresolved complaint. Exact procedural prerequisites need review.","sourceId":"APERC","status":"unverified","limitation":"Current forum, eligibility, deadlines, fees, escalation order and forms not verified."},
+    {"id":"aperc-tariff","topics":["tariff","billing_breakdown"],"jurisdiction":"IN-AP","provider":null,"applicability":"Tariff order in force for the DISCOM, bill period, and consumer category printed on the bill.","sourceId":"APERC","status":"unverified","limitation":"Current rate, category, subsidy and fixed-charge applicability not verified."},
+    {"id":"cea-metering","topics":["meter_discrepancy","documents"],"jurisdiction":"IN-AP","provider":null,"applicability":"Meter readings, readings verification and meter-test guidance require the applicable rules and provider procedure.","sourceId":"CEA","status":"unverified","limitation":"Meter correction, inspection or test charges and timing not verified."},
+    {"id":"consumer-rights","topics":["timeline","escalation"],"jurisdiction":"IN-AP","provider":null,"applicability":"National consumer rights may apply subject to current amendments and AP implementation.","sourceId":"MOP","status":"unverified","limitation":"Legal claims, deadlines and remedies withheld pending primary-source review."}
+  ]
+}

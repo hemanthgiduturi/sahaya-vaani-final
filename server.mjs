@@ -1,12 +1,18 @@
+import { createDemoStore } from './demo-store.mjs';
+import { billExtraction } from './electricity-evidence.mjs';
+import { evidenceReadback, guideElectricity } from './electricity-guide.mjs';
+import { formatForSpeech } from './voice-text.mjs';
 import { auditionText, auditionVoices, voiceSettings } from './bulbul.mjs';
 import { providerFailure, stageResult } from './provider-status.mjs';
 import express from 'express';
 import multer from 'multer';
 import QRCode from 'qrcode';
+import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { redact } from './engine.mjs';
 import { vision } from './router.mjs';
 import { stt, tts } from './adapters.mjs';
+import { assess } from './electricity.mjs';
 import { acceptDocument, contextualTurn } from './conversation.mjs';
 import { createContextModel, languages } from './context-model.mjs';
 import { createSessions, SessionError } from './sessions.mjs';
@@ -40,11 +46,11 @@ function capturedSignal(response) {
 
 export function createApp({
   env = process.env, model = createContextModel({ key: env.GEMINI_API_KEY, model: env.GEMINI_MODEL }),
-  speechToText = stt, textToSpeech = tts, documentVision = vision, sessions = createSessions()
+  speechToText = stt, textToSpeech = tts, documentVision = vision, sessions = createSessions(), demoStore = createDemoStore()
 } = {}) {
   const app = express();
   const gemini = env.GEMINI_API_KEY && env.GEMINI_MODEL ? { key: env.GEMINI_API_KEY, model: env.GEMINI_MODEL } : keyFree;
-  const configuration = { contextual: !!model, sarvam: !!env.SARVAM_API_KEY, vision: !!gemini.key, release: 'RC7' };
+  const configuration = { contextual: !!model, sarvam: !!env.SARVAM_API_KEY, vision: !!gemini.key, release: 'RC8' };
   let activeUploads = 0;
   let activeProviderCalls = 0;
 
@@ -146,7 +152,8 @@ export function createApp({
     const result = await sessions.run(req.session, metadata(req, res), (dialogue, signal) =>
       contextualTurn(dialogue, {
         text: req.body.text, signal, sequence: req.body.sequence,
-        model: req.session.cloud && model ? boundedProvider(model) : null
+        model: req.session.cloud && model ? boundedProvider(model) : null,
+        g2: { store: demoStore, sessionId: req.session.id, vision: configuration.vision }
       }));
     res.json(result);
   });
@@ -172,7 +179,7 @@ export function createApp({
     if (!reply || reply.version !== req.session.version) deny(409, 'no_reply');
     const signal = AbortSignal.any([capturedSignal(res), req.session.media.signal]);
     await mediaStage(res, signal, async () => {
-      const result = await boundedProvider(textToSpeech)(reply.text,
+      const result = await boundedProvider(textToSpeech)(formatForSpeech(reply.text, reply.language),
         { key: env.SARVAM_API_KEY, language: reply.language, signal, ...voiceSettings(env, reply.language) });
       if (reply !== req.session.reply || reply.version !== req.session.version) deny(409, 'stale_version');
       return result;
@@ -202,20 +209,51 @@ export function createApp({
     }, async (dialogue, signal) => {
       const extracted = await boundedProvider(documentVision)(req.file.buffer, req.file.mimetype,
         { ...gemini, signal, timeout: 15000, workflow: dialogue.workflow });
-      return {
-        available: extracted.available, reply: extracted.reply, language: 'te-IN',
-        ...(extracted.clear && extracted.document
-          ? { proposal: extracted.document, pending: { kind: 'document', document: extracted.document } } : {})
-      };
+      let proposal = extracted.clear && extracted.document ? extracted.document : null;
+      let reply = extracted.reply;
+      let language = 'te-IN';
+      if (dialogue.workflow === 'electricity') {
+        proposal = proposal ? billExtraction({ clear: true, ...proposal }) : null;
+        language = dialogue.language;
+        reply = proposal ? evidenceReadback(proposal.bill, language) : ({
+          'te-IN': 'బిల్లు స్పష్టంగా కనిపించలేదు. వెలుతురులో పేజీ మొత్తం మరోసారి తీయండి.',
+          'hi-IN': 'बिल साफ़ नहीं दिखा। अच्छी रोशनी में पूरा पन्ना फिर से दिखाएँ।',
+          'en-IN': 'I couldn’t read the bill clearly. Try the full page again in good light.'
+        })[language];
+      }
+      return { available: extracted.available, reply, language,
+        ...(proposal ? { proposal, pending: { kind: 'document', document: proposal } } : {}) };
+
     });
     res.json(result);
   });
   app.post('/api/document/approve', async (req, res) => {
     const pending = sessions.approve(req.session, req.body ?? {}, 'document');
-    const result = await sessions.run(req.session, metadata(req, res), dialogue => ({
-      dialogue: acceptDocument(dialogue, pending.document, req.body.slot)
-    }));
+    if (req.session.dialogue.workflow === 'electricity' && !['previous','current'].includes(req.body.slot)) {
+      deny(400, 'invalid_bill_period');
+    }
+    const result = await sessions.run(req.session, metadata(req, res), dialogue => {
+      const updated = acceptDocument(dialogue, pending.document, req.body.slot);
+      const language = updated.language;
+      const acknowledge = {
+        'te-IN': 'ఈ బిల్లు వివరాలు జోడించాను.',
+        'hi-IN': 'इस बिल की जानकारी जोड़ दी है।',
+        'en-IN': 'I’ve added the bill details you confirmed.'
+      }[language];
+      if (updated.workflow !== 'electricity' || !updated.caseState.bills.previous || !updated.caseState.bills.current) {
+        return { dialogue: updated, reply: acknowledge, language };
+      }
+      const result = guideElectricity('cause', updated.caseState, assess(updated.caseState), language);
+      updated.guidanceSources = result.records;
+      return { dialogue: updated, reply: result.text, language };
+    });
     res.json(result);
+  });
+
+  app.post('/api/demo/status', (req, res) => {
+    const receipt = demoStore.status(req.body?.reference ?? req.session.dialogue.demoReceipt?.reference);
+    if (!receipt) deny(404, 'demo_reference_unknown');
+    res.json({ receipt });
   });
 
   app.post('/api/save/request', async (req, res) => {
@@ -265,9 +303,10 @@ export function start(env = process.env) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('Invalid port');
   const keyed = !!(env.SARVAM_API_KEY || env.GEMINI_API_KEY);
   if (keyed && !['localhost', '127.0.0.1', '::1'].includes(host)) {
-    throw Error('RC7 keyed testing requires loopback');
+    throw Error('RC8 keyed testing requires loopback');
   }
-  return createApp({ env }).listen(port, host, () => console.log(`Sahaya Vaani RC7 ready on ${host}:${port}`));
+  const demoStore = createDemoStore(resolve(env.SAHAYA_DEMO_DIR || './.sahaya-vaani-data'));
+  return createApp({ env, demoStore }).listen(port, host, () => console.log(`Sahaya Vaani RC8 ready on ${host}:${port}`));
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) start();

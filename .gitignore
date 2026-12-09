@@ -5,3 +5,4 @@ node_modules/
 *.log
 sarvam-test.wav
 __pycache__/
+.sahaya-vaani-data/

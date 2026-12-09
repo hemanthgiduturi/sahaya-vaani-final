@@ -7,4 +7,9 @@ services:
       GEMINI_API_KEY: ""
       GEMINI_MODEL: ""
       SARVAM_API_KEY: ""
+      SAHAYA_DEMO_DIR: /var/lib/sahaya-vaani
+    volumes:
+      - demo-data:/var/lib/sahaya-vaani
     restart: unless-stopped
+volumes:
+  demo-data:

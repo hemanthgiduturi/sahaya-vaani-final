@@ -1,3 +1,4 @@
+import { cleanEvidence } from './electricity-evidence.mjs';
 import {redact} from './engine.mjs';
 // Evidence-first, no tariff/eligibility guesses. Amounts are rupees; energy is kWh.
 export const billingFields=['previousAmount','currentAmount','previousUnits','currentUnits','previousDays','currentDays','previousArrears','currentArrears','previousOtherCharges','currentOtherCharges'];
@@ -5,7 +6,7 @@ const fields=billingFields;
 const yes=/^(yes|correct|ok|okay|అవును|సరే|కరెక్ట్|ఓకే|ఒకే)[.!\s]*$/i;
 const unknown=/^(?:unknown|skip|(?:i )?don't know|(?:నాకు )?(?:అది |అవి )?(?:తెలియదు|తెలీదు)(?: అండి|ండీ)?|వద్దు)[.!?।\s]*$/i;
 const cleanNumber=(v,k)=>{if(v===null||v==='unknown')return null;if(typeof v!=='number'||!Number.isFinite(v)||v<0||v>1000000||(k.endsWith('Days')&&(!Number.isInteger(v)||v<1||v>366)))throw Error('Invalid bill field');return Math.round(v*100)/100;};
-export function cleanBill(b){if(!b||typeof b!=='object'||Array.isArray(b))throw Error('Invalid bill');const out={};for(const k of ['amount','units','days','arrears','otherCharges']){if(b[k]!==null&&b[k]!==undefined)out[k]=cleanNumber(b[k],k==='days'?'billDays':k);}return out;}
+export function cleanBill(bill) { return cleanEvidence(bill); }
 export function createElectricity(){return {workflow:'electricity',revision:0,fields:{},bills:{},skipped:[],confirmedRevision:null,usualAmount:null};}
 export function restoreElectricity(s){const o=createElectricity();if(!s)return o;if(s.workflow!=='electricity')throw Error('Wrong workflow');for(const k of fields)if(Object.hasOwn(s.fields||{},k))o.fields[k]=cleanNumber(s.fields[k],k);for(const k of ['previous','current'])if(s.bills?.[k])o.bills[k]=cleanBill(s.bills[k]);o.skipped=Array.isArray(s.skipped)?s.skipped.filter(k=>fields.includes(k)):[];o.revision=Number.isSafeInteger(s.revision)&&s.revision>=0?s.revision:0;o.confirmedRevision=s.confirmedRevision===o.revision?o.revision:null;o.usualAmount=cleanNumber(s.usualAmount??null,'usualAmount');return o;}
 export function updateElectricity(s,patch){let f={...s.fields};for(const [k,v] of Object.entries(patch)){if(!fields.includes(k))throw Error('Unknown field');f[k]=cleanNumber(v,k);}if(JSON.stringify(f)===JSON.stringify(s.fields))return s;return {...s,fields:f,revision:s.revision+1,confirmedRevision:null};}

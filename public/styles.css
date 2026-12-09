@@ -16,3 +16,7 @@ body[data-state=speaking] #orb{box-shadow:0 0 0 10px #f2a64b,0 0 0 20px #fffdf8,
 #advanced select { font: inherit; max-width: 100%; }
 #advanced input[type="checkbox"] { width: auto; }
 #advanced label { display: block; margin: .65rem 0; }
+
+#demoActions { margin: 1rem 0; border-top: 1px solid #b8c5ce; }
+#receiptReference { overflow-wrap: anywhere; font-weight: 600; }
+#guidanceSources:empty { display: none; }

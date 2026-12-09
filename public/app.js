@@ -22,6 +22,7 @@ let savedView = null;
 let approval = null;
 let refreshAfterNetwork = false;
 let cachedAudio = null;
+let lookedUpReceipt = null;
 const diagnostics = createDiagnostics();
 
 const localized = {
@@ -71,6 +72,8 @@ function render() {
   $('save').disabled = !view.workflow;
   $('restore').disabled = !readSaved();
   $('restore').textContent = savedView ? 'Back to active case' : 'View saved copy';
+  renderDemo();
+  renderSources();
 }
 
 const caseLabels = {
@@ -104,8 +107,45 @@ function renderCase() {
     const delta = snapshot.assessment.amountDelta;
     row('Bill difference', delta < 0 ? '₹' + -delta + ' less' : '₹' + delta);
   }
+  row('Provider', snapshot.analysis?.provider);
+  for (const [slot, bill] of Object.entries(snapshot.billEvidence || {})) {
+    const label = slot === 'previous' ? 'Previous photo' : 'Current photo';
+    if (bill.periodStart && bill.periodEnd) row(label + ' dates', `${bill.periodStart} to ${bill.periodEnd}`);
+    if (bill.readingStart != null && bill.readingEnd != null) row(label + ' readings', `${bill.readingStart} → ${bill.readingEnd}`);
+    if (bill.fixedCharge != null) row(label + ' fixed charge', '₹' + bill.fixedCharge);
+    if (bill.energyCharge != null) row(label + ' energy charge', '₹' + bill.energyCharge);
+  }
+  if (snapshot.analysis?.mismatches.length) row('Resolve before review', snapshot.analysis.mismatches.join(', '));
   if (snapshot.route && snapshot.route !== 'collect_information') row('Next step', snapshot.route);
   $('fields').replaceChildren(...nodes);
+}
+
+function renderDemo() {
+  const receipt = lookedUpReceipt || (savedView || view).demoReceipt;
+  $('demoButtons').hidden = view.workflow !== 'electricity' || Boolean(savedView);
+  $('demoReview').disabled = !view.draft;
+  $('demoSend').disabled = !view.demoReview || !view.draft;
+  $('demoRefuse').disabled = !view.demoReview;
+  $('demoReceipt').hidden = !receipt;
+  $('receiptStatus').textContent = receipt ? 'Received by the demo service. No official submission.' : '';
+  $('receiptReference').textContent = receipt?.reference || '';
+  $('receiptTime').textContent = receipt ? new Date(receipt.receivedAt).toLocaleString() : '';
+}
+
+function renderSources() {
+  const links = (savedView || view).guidanceSources || [];
+  $('guidanceSources').replaceChildren(...links.map(source => {
+    const item = document.createElement('li');
+    if (source.status === 'verified' && source.sourceUrl?.startsWith('https://')) {
+      const link = document.createElement('a');
+      link.href = source.sourceUrl;
+      link.rel = 'noreferrer';
+      link.target = '_blank';
+      link.textContent = source.applicability;
+      item.append(link, ' · verified ' + source.retrievalDate);
+    } else item.textContent = 'Source verification pending · ' + source.limitation;
+    return item;
+  }));
 }
 
 function renderDiagnostics() {
@@ -336,6 +376,7 @@ async function recover(error, signal) {
 const commands = {
   stop: /^(?:stop|pause|stop listening|ఆపు|ఆపండి|చాలు|रुको|रुकिए|बंद करो)$/iu,
   repeat: /^(?:repeat(?: please)?|say that again|మళ్?ళీ చెప్పండి|మళ్ళీ చెప్పండి|దయచేసి మళ్లీ చెప్పండి|फिर से कहिए|दोहराइए)$/iu,
+  camera: /^(?:scan (?:the )?bill|show (?:the )?bill|take a photo|బిల్లు చూపిస్తాను|బిల్లు ఫోటో|बिल की फ़ोटो|बिल दिखाऊँ)$/iu,
   resume: /^(?:resume|continue|కొనసాగించండి|जारी रखें)$/iu
 };
 
@@ -350,6 +391,11 @@ async function doTurn(text, signal, { trace, speechEnd } = {}) {
     if (lastReply) await speak(lastReply.reply, signal, {
       version: lastReply.version === view.version ? lastReply.version : undefined, lang: lastReply.language
     });
+    return;
+  }
+  if (commands.camera.test(command)) {
+    diagnostics.mark(trace, 'firstAudio', { state: 'skipped' });
+    offerPhoto();
     return;
   }
   if (commands.resume.test(command)) {
@@ -371,6 +417,8 @@ async function doTurn(text, signal, { trace, speechEnd } = {}) {
   diagnostics.mark(trace, 'model', result.modelStage || { state: 'skipped' });
   if (!result.reply) diagnostics.mark(trace, 'firstAudio', { state: 'skipped' });
   if (result.reply) lastReply = result;
+  if (result.demoReceipt?.reference !== lookedUpReceipt?.reference) lookedUpReceipt = null;
+  renderDemo();
   if (result.degraded) {
     $('mode').textContent = message('limited');
     await speak(message('limited'), signal, { cue: true });
@@ -499,10 +547,14 @@ function requestApproval(kind, label, details, token = null, slot = false) {
   $('approvalTitle').textContent = label;
   $('approvalDetails').textContent = details;
   $('billPeriod').hidden = !slot;
+  $('billSlot').value = '';
+  $('approve').textContent = kind === 'upload' ? 'Choose an image' : 'Confirm';
+  $('takePhoto').hidden = kind !== 'upload';
+  $('approve').disabled = slot;
   open($('approval'));
 }
 
-$('camera').onclick = () => {
+function offerPhoto() {
   if (!session) return open($('consent'));
   stopWork();
   if (!config.vision || !view.workflow) {
@@ -510,12 +562,14 @@ $('camera').onclick = () => {
     return;
   }
   requestApproval('upload', 'పత్రం పంపాలా? · Send a photo for analysis?',
-    'With your approval, the next selected photo will be sent to Gemini. Use a synthetic document.');
-};
+    'With your approval, the next photo will be sent to Gemini. Place the bill flat in good light, include all corners, and use a synthetic document.');
+}
+$('camera').onclick = offerPhoto;
+$('billSlot').onchange = () => { $('approve').disabled = !$('billPeriod').hidden && !$('billSlot').value; };
 
-$('photo').onchange = () => {
-  const file = $('photo').files[0];
-  $('photo').value = '';
+function uploadPhoto(event) {
+  const file = event.currentTarget.files[0];
+  event.currentTarget.value = '';
   if (!file || !session) return;
   run(async signal => {
     await sync;
@@ -534,11 +588,20 @@ $('photo').onchange = () => {
     } finally {
       if (pendingSequence === next) pendingSequence = null;
     }
-    await speak(result.reply, signal, { version: result.version, lang: 'te-IN' });
     if (result.approval) requestApproval('document', 'Review the extracted details',
-      result.proposal.summary || Object.entries(result.proposal.bill || {}).map(([k,v]) => `${k}: ${v}`).join(' · '),
+      result.proposal.summary || Object.entries(result.proposal.bill || {}).map(([key,value]) => `${key}: ${value}`).join(' · '),
       result.approval, !!result.proposal.bill);
+    if (result.reply) lastReply = result;
+    await speak(result.reply, signal, { version: result.version, lang: result.language });
   });
+}
+$('photo').onchange = uploadPhoto;
+$('photoCapture').onchange = uploadPhoto;
+$('takePhoto').onclick = () => {
+  if (approval?.kind !== 'upload') return;
+  approval = null;
+  $('approval').close();
+  $('photoCapture').click();
 };
 
 $('save').onclick = () => {
@@ -559,8 +622,9 @@ $('approve').onclick = () => {
   if (selected.kind === 'upload') return $('photo').click();
   run(async signal => {
     if (selected.kind === 'document') {
-      await mutate('document/approve', { approval: selected.token, slot: $('billSlot').value }, signal);
-      await speak(message('documentAdded'), signal, { cue: true });
+      const result = await mutate('document/approve', { approval: selected.token, slot: $('billSlot').value }, signal);
+      if (result.reply) lastReply = result;
+      await speak(result.reply || message('documentAdded'), signal, { version: result.version, lang: result.language });
     } else if (selected.kind === 'save') {
       const result = await mutate('save/approve', { approval: selected.token }, signal);
       localStorage.setItem(savedKey, JSON.stringify(result.saved));
@@ -578,6 +642,38 @@ function rejectApproval() {
 $('reject').onclick = rejectApproval;
 $('approval').addEventListener('cancel', rejectApproval);
 
+function demoButton(text) {
+  unlockAudio();
+  stopWork();
+  run(signal => doTurn(text, signal));
+}
+$('demoReview').onclick = () => demoButton('review demo submission');
+$('demoSend').onclick = () => demoButton('submit to demo service');
+$('demoRefuse').onclick = () => demoButton('cancel demo submission');
+$('demoLookup').onsubmit = event => {
+  event.preventDefault();
+  if (!session) {
+    $('drawer').close();
+    open($('consent'));
+    return;
+  }
+  const reference = $('demoLookupReference').value.trim();
+  $('demoLookupMessage').textContent = '';
+  lookedUpReceipt = null;
+  renderDemo();
+  const id = session;
+  api('demo/status', reference ? { reference } : {}, { id }).then(result => {
+    if (session !== id) return;
+    lookedUpReceipt = result.receipt;
+    $('demoLookupReference').value = '';
+    renderDemo();
+  }).catch(error => {
+    if (session !== id) return;
+    $('demoLookupMessage').textContent = error.status === 404
+      ? 'That demo reference was not found.' : 'Demo status is unavailable. Try again.';
+  });
+};
+
 function readSaved() {
   try { return JSON.parse(localStorage.getItem(savedKey) || 'null'); }
   catch { return null; }
@@ -590,6 +686,9 @@ async function closeSession() {
   await sync;
   session = null;
   cachedAudio = null;
+  lookedUpReceipt = null;
+  $('demoLookupReference').value = '';
+  $('demoLookupMessage').textContent = '';
   view = {};
   lastReply = null;
   $('drawerReply').textContent = '';
@@ -620,7 +719,7 @@ $('print').onclick = () => {
   const contents = [draft.date, ...draft.title, 'Prepared · Not submitted', '',
     draft.english, draft.telugu, '', draft.details, '',
     ...draft.checklist.map(item => item.join('\n')), draft.qualifier, draft.qualifierTe,
-    '', draft.operatorSlip, [draft.officialPortal, draft.channel].filter(Boolean).join(' · ')
+    '', draft.operatorSlip, draft.routeGuidance, [draft.officialPortal, draft.channel].filter(Boolean).join(' · ')
   ].filter(x => x !== undefined).join('\n');
   const sheet = document.createElement('article');
   sheet.className = 'sheet';
@@ -648,11 +747,11 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) stopW
 
 $('clearTiming').onclick = () => { diagnostics.clear(); renderDiagnostics(); };
 $('exportTiming').onclick = () => {
-  const bytes = new Blob([JSON.stringify({ release: 'RC7', ...diagnostics.report() }, null, 2)], { type: 'application/json' });
+  const bytes = new Blob([JSON.stringify({ release: 'RC8', ...diagnostics.report() }, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(bytes);
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'Sahaya_Vaani_RC7_voice_timings.json';
+  link.download = 'Sahaya_Vaani_RC8_voice_timings.json';
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
