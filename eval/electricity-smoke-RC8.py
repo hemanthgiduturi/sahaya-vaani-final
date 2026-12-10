@@ -91,6 +91,7 @@ with tempfile.TemporaryDirectory(prefix="sahaya-rc8-browser-") as data:
                 if period:
                     expect(page.locator("#approval")).to_be_visible()
                     expect(page.locator("#approve")).to_be_disabled()
+                    expect(page.locator("#approvalDetails")).to_contain_text("Amount due")
                     page.locator("#billSlot").select_option(period)
                     with page.expect_response(lambda response: response.url.endswith("/api/document/approve")) as approval:
                         page.locator("#approve").click()

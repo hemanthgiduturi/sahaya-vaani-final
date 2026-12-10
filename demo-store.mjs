@@ -1,11 +1,32 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { closeSync, fsyncSync, linkSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { closeSync, fsyncSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync,
+  rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const referencePattern = /^DEMO-[A-F0-9]{32}$/;
+const fingerprintPattern = /^[a-f0-9]{64}$/;
 const amountValid = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1000000;
 const providers = new Set(['APEPDCL', 'APCPDCL', 'APSPDCL']);
 const sha = text => createHash('sha256').update(text).digest('hex');
+
+export class DemoStoreError extends Error {
+  constructor(code, operation) {
+    super(code);
+    this.code = code;
+    this.operation = operation;
+  }
+}
+
+export function demoIssue(error, operation) {
+  if (error instanceof DemoStoreError) return { code: error.code, operation: error.operation };
+  const codes = {
+    EACCES: 'storage_permission', EPERM: 'storage_permission', EROFS: 'storage_permission',
+    ENOENT: 'storage_path', ENOTDIR: 'storage_path', ENOSPC: 'storage_full', EDQUOT: 'storage_full',
+    ENOTSUP: 'storage_unsupported', EOPNOTSUPP: 'storage_unsupported', EXDEV: 'storage_unsupported',
+    ENOSYS: 'storage_unsupported', EINVAL: 'storage_unsupported'
+  };
+  return { code: codes[error?.code] || 'storage_unavailable', operation };
+}
 
 export function demoFingerprint(draft, fields) {
   return sha(JSON.stringify({ revision: draft.revision, title: draft.title, complaint: [draft.english, draft.telugu],
@@ -13,30 +34,51 @@ export function demoFingerprint(draft, fields) {
 }
 
 function checkedRequest(request) {
-  if (!Number.isSafeInteger(request.revision) || request.revision < 0 ||
+  if (!Number.isSafeInteger(request?.revision) || request.revision < 0 ||
       !amountValid(request.previousAmount) || !amountValid(request.currentAmount) ||
       (request.provider != null && !providers.has(request.provider)) ||
-      !/^[a-f0-9]{64}$/.test(request.fingerprint ?? '') ||
-      !/^[A-Za-z0-9_-]{32}$/.test(request.sessionId ?? '')) throw Error('Invalid demo request');
+      !fingerprintPattern.test(request.fingerprint ?? '') ||
+      !/^[A-Za-z0-9_-]{32}$/.test(request.sessionId ?? '')) throw new DemoStoreError('invalid_receipt_request', 'validate');
   const delta = (Math.round(request.currentAmount * 100) - Math.round(request.previousAmount * 100)) / 100;
-  if (request.amountDelta !== delta) throw Error('Unverified demo total');
+  if (request.amountDelta !== delta) throw new DemoStoreError('invalid_receipt_request', 'validate');
   return delta;
 }
 
-export function createDemoStore(directory, { clock = () => new Date() } = {}) {
+function readRecord(filename, reference) {
+  try {
+    const record = JSON.parse(readFileSync(filename, 'utf8'));
+    if (record?.reference !== reference || record.schemaVersion !== 1 ||
+        record.status !== 'RECEIVED_IN_DEMO' || record.mode !== 'DEMO' ||
+        !Number.isFinite(Date.parse(record.receivedAt)) || !fingerprintPattern.test(record.request?.fingerprint ?? '')) {
+      throw new DemoStoreError('receipt_corrupt', 'read');
+    }
+    return record;
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    if (error instanceof SyntaxError) throw new DemoStoreError('receipt_corrupt', 'read');
+    throw error;
+  }
+}
+
+function syncDirectory(path) {
+  const dir = openSync(path, 'r');
+  try { fsyncSync(dir); }
+  finally { closeSync(dir); }
+}
+
+export function createDemoStore(directory, { clock = () => new Date(), publish = renameSync } = {}) {
   const records = directory ? null : new Map();
+  const finalPath = reference => join(directory, reference);
 
   function read(reference) {
     if (!referencePattern.test(reference ?? '')) return null;
     if (!directory) return records.get(reference) ?? null;
     try {
-      const record = JSON.parse(readFileSync(join(directory, reference + '.json'), 'utf8'));
-      if (record.reference !== reference || record.schemaVersion !== 1 ||
-          record.status !== 'RECEIVED_IN_DEMO' || record.mode !== 'DEMO') throw Error('Invalid demo record');
-      return record;
+      return readRecord(join(finalPath(reference), 'receipt.json'), reference) ??
+        readRecord(join(directory, reference + '.json'), reference);
     } catch (error) {
-      if (error.code === 'ENOENT') return null;
-      throw error;
+      const issue = demoIssue(error, 'read');
+      throw new DemoStoreError(issue.code, issue.operation);
     }
   }
 
@@ -44,10 +86,19 @@ export function createDemoStore(directory, { clock = () => new Date() } = {}) {
     const amountDelta = checkedRequest(request);
     const reference = 'DEMO-' + sha('sahaya-demo-v1:' + request.sessionId + ':' + request.fingerprint).slice(0,32).toUpperCase();
     const previous = read(reference);
-    if (previous) return { receipt: publicRecord(previous), duplicate: true };
-    const receivedAt = clock().toISOString();
+    if (previous) {
+      checkExisting(previous, request);
+      if (directory) {
+        try { syncDirectory(directory); }
+        catch (error) {
+          const issue = demoIssue(error, 'sync');
+          throw new DemoStoreError(issue.code, issue.operation);
+        }
+      }
+      return { receipt: publicRecord(previous), duplicate: true };
+    }
     const record = {
-      schemaVersion: 1, reference, mode: 'DEMO', status: 'RECEIVED_IN_DEMO', receivedAt,
+      schemaVersion: 1, reference, mode: 'DEMO', status: 'RECEIVED_IN_DEMO', receivedAt: clock().toISOString(),
       request: {
         service: 'electricity_bill_review', revision: request.revision, fingerprint: request.fingerprint,
         provider: request.provider ?? null, previousAmount: request.previousAmount, currentAmount: request.currentAmount, amountDelta
@@ -57,21 +108,43 @@ export function createDemoStore(directory, { clock = () => new Date() } = {}) {
       records.set(reference, record);
       return { receipt: publicRecord(record), duplicate: false };
     }
-    mkdirSync(directory, { recursive: true, mode: 0o700 });
-    const pending = join(directory, '.' + randomUUID() + '.tmp');
+    let pending;
+    let operation = 'prepare';
     try {
-      const file = openSync(pending, 'wx', 0o600);
+      mkdirSync(directory, { recursive: true, mode: 0o700 });
+      pending = mkdtempSync(join(directory, '.receipt-'));
+      operation = 'write';
+      const file = openSync(join(pending, 'receipt.json'), 'wx', 0o600);
       try { writeFileSync(file, JSON.stringify(record)); fsyncSync(file); }
       finally { closeSync(file); }
+      syncDirectory(pending);
+      operation = 'publish';
+      // POSIX rename publishes the whole directory atomically. It cannot replace the
+      // non-empty receipt directory of another writer. Both paths share a filesystem.
       try {
-        linkSync(pending, join(directory, reference + '.json'));
+        publish(pending, finalPath(reference));
+        pending = undefined;
       } catch (error) {
-        if (error.code === 'EEXIST') return { receipt: publicRecord(read(reference)), duplicate: true };
-        throw error;
+        if (!['EEXIST', 'ENOTEMPTY'].includes(error.code)) throw error;
+        const winner = read(reference);
+        if (!winner) throw new DemoStoreError('receipt_corrupt', 'publish');
+        checkExisting(winner, request);
+        operation = 'sync';
+        syncDirectory(directory);
+        return { receipt: publicRecord(winner), duplicate: true };
       }
+      operation = 'sync';
+      syncDirectory(directory);
       return { receipt: publicRecord(record), duplicate: false };
+    } catch (error) {
+      const issue = demoIssue(error, operation);
+      throw new DemoStoreError(issue.code, issue.operation);
     } finally {
-      try { unlinkSync(pending); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+      if (pending) {
+        // Failure to clean a private staging artifact must not change receipt status.
+        try { unlinkSync(join(pending, 'receipt.json')); } catch {}
+        try { rmdirSync(pending); } catch {}
+      }
     }
   }
 
@@ -81,6 +154,15 @@ export function createDemoStore(directory, { clock = () => new Date() } = {}) {
     return record ? publicRecord(record) : null;
   }
   return { submit, status };
+}
+
+function checkExisting(record, request) {
+  const previous = record.request;
+  if (previous.fingerprint !== request.fingerprint || previous.revision !== request.revision ||
+      (previous.provider ?? null) !== (request.provider ?? null) || previous.previousAmount !== request.previousAmount ||
+      previous.currentAmount !== request.currentAmount || previous.amountDelta !== request.amountDelta) {
+    throw new DemoStoreError('receipt_conflict', 'validate');
+  }
 }
 
 function publicRecord({ reference, mode, status, receivedAt }) {

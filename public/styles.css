@@ -20,3 +20,9 @@ body[data-state=speaking] #orb{box-shadow:0 0 0 10px #f2a64b,0 0 0 20px #fffdf8,
 #demoActions { margin: 1rem 0; border-top: 1px solid #b8c5ce; }
 #receiptReference { overflow-wrap: anywhere; font-weight: 600; }
 #guidanceSources:empty { display: none; }
+
+.languageChoice { display: inline-flex; align-items: center; gap: .5rem; }
+.languageChoice select, #billSlot { font: inherit; min-height: 44px; padding: .35rem .5rem; border: 1px solid #9aaebf; border-radius: .4rem; }
+select:focus-visible { outline: 3px solid #13274b; outline-offset: 3px; }
+.languageChoice + #orb { margin-top: clamp(15px, 5vh, 52px); }
+#demoProblem { padding: .5rem; border: 1px solid #97621b; border-radius: .45rem; overflow-wrap: anywhere; }

@@ -119,6 +119,7 @@ with subprocess.Popen(["node", "server.mjs"], env=env) as server:
             page.wait_for_function("fixtureAudio.filter(x => x === 'play').length === 3")
             assert requests["tts"] == 2, requests
             page.locator("#advanced summary").click()
+            page.locator("#auditionLanguage").select_option("te-IN")
             page.locator("#auditionVoice").select_option("kavitha")
             page.locator("#auditionPlay").click()
             expect(page.locator("#auditionStatus")).to_contain_text("kavitha_te_conversation")

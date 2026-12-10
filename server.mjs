@@ -1,4 +1,7 @@
-import { createDemoStore } from './demo-store.mjs';
+import { defaultLanguage, languageChanged } from './interaction-language.mjs';
+import { documentVoiceAction } from './document-voice.mjs';
+import { geminiSettings } from './gemini-client.mjs';
+import { createDemoStore, demoIssue } from './demo-store.mjs';
 import { randomBytes } from 'node:crypto';
 import { pensionExtraction, publicPensionDocument } from './pension-evidence.mjs';
 import { openPension, pensionKey, sealPension } from './pension-snapshot.mjs';
@@ -6,7 +9,7 @@ import { guidePension, pensionReadback } from './pension.mjs';
 import { billExtraction, meterExtraction } from './electricity-evidence.mjs';
 import { evidenceReadback } from './electricity-guide.mjs';
 import { formatForSpeech } from './voice-text.mjs';
-import { auditionText, auditionVoices, voiceSettings } from './bulbul.mjs';
+import { auditionSamples, auditionText, auditionVoices, voiceSettings } from './bulbul.mjs';
 import { providerFailure, stageResult } from './provider-status.mjs';
 import express from 'express';
 import multer from 'multer';
@@ -22,7 +25,6 @@ import { createSessions, SessionError } from './sessions.mjs';
 
 const audioTypes = ['audio/webm', 'audio/ogg', 'audio/wav', 'audio/x-wav', 'audio/mpeg', 'audio/mp4'];
 const photoTypes = ['image/jpeg', 'image/png', 'image/webp'];
-const keyFree = { key: '', model: '' };
 const deny = (status, code) => { throw new SessionError(status, code); };
 const object = value => !!value && typeof value === 'object' && !Array.isArray(value);
 
@@ -48,13 +50,13 @@ function capturedSignal(response) {
 }
 
 export function createApp({
-  env = process.env, model = createContextModel({ key: env.GEMINI_API_KEY, model: env.GEMINI_MODEL }),
+  env = process.env, model = createContextModel(geminiSettings(env, 'conversation')),
   speechToText = stt, textToSpeech = tts, documentVision = vision, sessions = createSessions(), demoStore = createDemoStore(),
   resumeKey = randomBytes(32)
 } = {}) {
   const app = express();
-  const gemini = env.GEMINI_API_KEY && env.GEMINI_MODEL ? { key: env.GEMINI_API_KEY, model: env.GEMINI_MODEL } : keyFree;
-  const configuration = { contextual: !!model, sarvam: !!env.SARVAM_API_KEY, vision: !!gemini.key, release: 'RC9' };
+  const gemini = geminiSettings(env, 'vision');
+  const configuration = { contextual: !!model, sarvam: !!env.SARVAM_API_KEY, vision: !!gemini.key, release: 'RC10' };
   let activeUploads = 0;
   let activeProviderCalls = 0;
 
@@ -80,10 +82,10 @@ export function createApp({
   });
   app.use('/api', express.json({ limit: '16kb' }));
   app.get('/api/config', (_, res) => res.json(configuration));
-  app.get('/api/voice-catalog', (_, res) => res.json({ voices: auditionVoices, sample: auditionText }));
+  app.get('/api/voice-catalog', (_, res) => res.json({ voices: auditionVoices, sample: auditionText, samples: auditionSamples }));
   app.post('/api/session', (req, res) => {
     if (!object(req.body) || typeof req.body.cloud !== 'boolean') deny(400, 'invalid_consent');
-    const language = languages.includes(req.body.language) ? req.body.language : 'te-IN';
+    const language = languages.includes(req.body.language) ? req.body.language : defaultLanguage;
     const greeting = {
       'te-IN': 'నమస్కారం! మీకు ఏం సహాయం కావాలి?',
       'hi-IN': 'नमस्कार! मैं आपकी क्या मदद करूँ?',
@@ -91,6 +93,7 @@ export function createApp({
     }[language];
     const session = sessions.create(req.body.cloud);
     session.dialogue.language = language;
+    if (req.body.languageLocked === true) session.dialogue.preferredLanguage = language;
     session.reply = { version: 0, language, text: greeting };
     res.json({ id: session.id, greeting, ...sessions.view(session) });
   });
@@ -149,6 +152,25 @@ export function createApp({
     sessions.remove(req.session);
     res.json({ deleted: true });
   });
+  app.post('/api/session/language', async (req, res) => {
+    const language = req.body?.language;
+    if (!languages.includes(language)) deny(400, 'invalid_language');
+    const result = await sessions.run(req.session, metadata(req, res), dialogue => {
+      dialogue.language = language;
+      dialogue.preferredLanguage = language;
+      return { dialogue, language, reply: languageChanged(language) };
+    });
+    res.json(result);
+  });
+
+  app.post('/api/session/english-voice', (req, res) => {
+    if (!req.session.cloud || !configuration.sarvam) deny(403, 'speech_consent_required');
+    const choice = Object.hasOwn(auditionVoices, req.body?.voice ?? '') ? auditionVoices[req.body.voice] : null;
+    if (choice?.language !== 'en-IN') deny(400, 'invalid_audition');
+    req.session.englishVoice = choice;
+    res.json({ selected: req.body.voice });
+  });
+
   app.post('/api/converse', async (req, res) => {
     if (!object(req.body) || typeof req.body.text !== 'string' || !redact(req.body.text).trim() || req.body.text.length > 1500) {
       deny(400, 'invalid_text');
@@ -184,8 +206,11 @@ export function createApp({
     if (!reply || reply.version !== req.session.version) deny(409, 'no_reply');
     const signal = AbortSignal.any([capturedSignal(res), req.session.media.signal]);
     await mediaStage(res, signal, async () => {
+      const settings = voiceSettings(env, reply.language);
+      const choice = reply.language === 'en-IN' && req.session.englishVoice;
+      if (choice) Object.assign(settings, { speaker: choice.speaker, model: choice.model });
       const result = await boundedProvider(textToSpeech)(formatForSpeech(reply.text, reply.language),
-        { key: env.SARVAM_API_KEY, language: reply.language, signal, ...voiceSettings(env, reply.language) });
+        { key: env.SARVAM_API_KEY, language: reply.language, signal, ...settings });
       if (reply !== req.session.reply || reply.version !== req.session.version) deny(409, 'stale_version');
       return result;
     });
@@ -199,8 +224,9 @@ export function createApp({
         typeof preprocess !== 'boolean') deny(400, 'invalid_audition');
     const choice = auditionVoices[voice];
     const signal = AbortSignal.any([capturedSignal(res), req.session.media.signal]);
-    await mediaStage(res, signal, () => boundedProvider(textToSpeech)(auditionText,
-      { key: env.SARVAM_API_KEY, language: 'te-IN', signal, ...choice, pace, preprocess, fallback: null }));
+    const language = choice.language || 'te-IN';
+    await mediaStage(res, signal, () => boundedProvider(textToSpeech)(auditionSamples[language],
+      { key: env.SARVAM_API_KEY, signal, ...choice, language, pace, preprocess, fallback: null }));
   });
 
   app.post('/api/vision', (req, res, next) => {
@@ -212,11 +238,17 @@ export function createApp({
     const result = await sessions.run(req.session, {
       version: Number(req.get('X-Sahaya-Version')), sequence: Number(req.get('X-Sahaya-Sequence')), signal: capturedSignal(res)
     }, async (dialogue, signal) => {
-      const extracted = await boundedProvider(documentVision)(req.file.buffer, req.file.mimetype,
-        { ...gemini, signal, timeout: 15000, workflow: dialogue.workflow, structuredPension: Boolean(dialogue.pension) });
+      let extracted;
+      try {
+        extracted = await boundedProvider(documentVision)(req.file.buffer, req.file.mimetype,
+          { ...gemini, signal, timeout: 15000, workflow: dialogue.workflow, structuredPension: Boolean(dialogue.pension) });
+      } catch (error) {
+        if (error instanceof SessionError || signal.aborted) throw error;
+        deny(502, providerFailure(error, signal).code);
+      }
       let proposal = extracted.clear && extracted.document ? extracted.document : null;
       let reply = extracted.reply;
-      let language = 'te-IN';
+      let language = dialogue.language;
       if (dialogue.workflow === 'electricity') {
         proposal = proposal ? billExtraction({ clear: true, ...proposal }) ?? meterExtraction({ clear: true, ...proposal }) : null;
         language = dialogue.language;
@@ -254,20 +286,30 @@ export function createApp({
     });
     res.json(result);
   });
-  app.post('/api/document/approve', async (req, res) => {
+  app.post(['/api/document/approve', '/api/document/voice'], async (req, res) => {
     const pending = sessions.approve(req.session, req.body ?? {}, 'document');
-    if (pending.document.type === 'electricity_bill' && !['previous','current'].includes(req.body.slot)) {
+    const needsSlot = pending.document.type === 'electricity_bill';
+    let slot = req.body?.slot;
+    if (req.path === '/api/document/voice') {
+      const action = documentVoiceAction(req.body?.text, needsSlot, slot);
+      if (!action) return res.json({ voiceApproval: 'unclear' });
+      if (!action.confirm) return res.json({ voiceApproval: 'selected', slot: action.slot });
+      slot = action.slot;
+    }
+    if (needsSlot && !['previous','current'].includes(slot)) {
       deny(400, 'invalid_bill_period');
     }
     const result = await sessions.run(req.session, metadata(req, res), dialogue => {
-      const updated = acceptDocument(dialogue, pending.document, req.body.slot);
+      const updated = acceptDocument(dialogue, pending.document, slot);
       return { dialogue: updated, reply: documentFollowUp(updated), language: updated.language };
     });
     res.json(result);
   });
 
   app.post('/api/demo/status', (req, res) => {
-    const receipt = demoStore.status(req.body?.reference ?? req.session.dialogue.demoReceipt?.reference);
+    let receipt;
+    try { receipt = demoStore.status(req.body?.reference ?? req.session.dialogue.demoReceipt?.reference); }
+    catch (error) { return res.status(503).json({ error: 'demo_unavailable', demoIssue: demoIssue(error, 'read') }); }
     if (!receipt) deny(404, 'demo_reference_unknown');
     res.json({ receipt });
   });
@@ -296,7 +338,7 @@ export function createApp({
     const { saved } = sessions.approve(req.session, req.body ?? {}, 'resume');
     if (req.session.dialogue.workflow) deny(409, 'active_case');
     const result = await sessions.run(req.session, metadata(req, res), dialogue => {
-      const updated = { ...dialogue, workflow: 'pension', language: saved.language, caseState: saved.caseState,
+      const updated = { ...dialogue, workflow: 'pension', language: dialogue.preferredLanguage || dialogue.language, caseState: saved.caseState,
         pension: saved.pension, evidence: saved.evidence };
       const guidance = guidePension('next_steps', updated);
       updated.guidanceSources = guidance.records;
@@ -341,12 +383,18 @@ export function start(env = process.env) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('Invalid port');
   const keyed = !!(env.SARVAM_API_KEY || env.GEMINI_API_KEY);
   if (keyed && !['localhost', '127.0.0.1', '::1'].includes(host)) {
-    throw Error('RC9 keyed testing requires loopback');
+    throw Error('RC10 keyed testing requires loopback');
   }
   const dataDirectory = resolve(env.SAHAYA_DEMO_DIR || './.sahaya-vaani-data');
   const demoStore = createDemoStore(dataDirectory);
-  return createApp({ env, demoStore, resumeKey: pensionKey(dataDirectory) })
-    .listen(port, host, () => console.log(`Sahaya Vaani RC9 ready on ${host}:${port}`));
+  let resumeKey;
+  try { resumeKey = pensionKey(dataDirectory); }
+  catch (error) {
+    throw Error('Private data directory unavailable (' + demoIssue(error, 'startup').code +
+      '). Set SAHAYA_DEMO_DIR to a writable folder inside private Termux storage.');
+  }
+  return createApp({ env, demoStore, resumeKey })
+    .listen(port, host, () => console.log(`Sahaya Vaani RC10 ready on ${host}:${port}`));
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) start();

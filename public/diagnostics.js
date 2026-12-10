@@ -1,6 +1,6 @@
 const stageNames = ['stt', 'model', 'tts', 'playback', 'firstAudio'];
 const errorCodes = new Set([
-  'provider_auth', 'provider_rate', 'provider_input', 'provider_unavailable', 'timeout',
+  'provider_auth', 'provider_overloaded', 'provider_config', 'provider_rate', 'provider_input', 'provider_unavailable', 'timeout',
   'invalid_response', 'invalid_audio', 'network', 'cancelled', 'audio_decode',
   'autoplay_blocked', 'playback_timeout', 'playback_failed', 'stale_version',
   'session_expired', 'no_reply', 'busy', 'capture_unsupported', 'capture', 'permission', 'no_speech'

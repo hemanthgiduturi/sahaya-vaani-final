@@ -159,8 +159,8 @@ test('approved demo writes one durable, minimal receipt, and retries recover the
   assert.deepEqual(retry.dialogue.demoReceipt, receipt);
   assert.deepEqual(afterRestart.status(receipt.reference.toLowerCase()), receipt);
   assert.equal(afterRestart.status('../private-data'), null);
-  assert.deepEqual(readdirSync(dir), [receipt.reference + '.json']);
-  const saved = JSON.parse(readFileSync(join(dir, receipt.reference + '.json'), 'utf8'));
+  assert.deepEqual(readdirSync(dir), [receipt.reference]);
+  const saved = JSON.parse(readFileSync(join(dir, receipt.reference, 'receipt.json'), 'utf8'));
   assert.equal(saved.request.amountDelta, 1400);
   for (const field of ['speech','bill','draft','upload','chat','sessionId','name','consumerNumber']) {
     assert.equal(Object.hasOwn(saved.request, field), false, field);
@@ -184,7 +184,7 @@ test('automatic Telugu defaults to founder-approved Kavitha and speech formattin
   assert.equal(voiceSettings({}, 'hi-IN').speaker, 'simran_hi_conversation');
   assert.equal(voiceSettings({}, 'en-IN').speaker, 'simran_en_conversation');
   assert.equal(formatForSpeech('₹1,850', 'te-IN'), 'వెయ్యి ఎనిమిది వందల యాభై రూపాయలు');
-  assert.equal(formatForSpeech('₹1,850.75', 'en-IN'), '1850.75 rupees');
+  assert.equal(formatForSpeech('₹1,850.75', 'en-IN'), 'one thousand eight hundred and fifty rupees and seventy-five paise');
   assert.equal(formatForSpeech('1850.75 రూపాయలు', 'te-IN'), 'వెయ్యి ఎనిమిది వందల యాభై రూపాయలు డెబ్బై ఐదు పైసలు');
 });
 

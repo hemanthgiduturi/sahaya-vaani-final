@@ -1,3 +1,4 @@
+import { defaultLanguage, languageChanged, spokenLanguageChange } from './interaction-language.mjs';
 import { applyDemoIntent, demoIntent } from './demo-flow.mjs';
 import { identifyProvider } from './electricity-evidence.mjs';
 import { electricityAnalysis, enrichGrievance, guideElectricity } from './electricity-guide.mjs';
@@ -55,14 +56,14 @@ const prompts = {
 const pick = (language, options) => options[language === 'te-IN' ? 0 : language === 'hi-IN' ? 1 : 2];
 const say = (language, key) => pick(language, prompts[key]);
 
-export function detectLanguage(text, previous = 'te-IN') {
+export function detectLanguage(text, previous = defaultLanguage) {
   if (/[\u0C00-\u0C7F]/u.test(text)) return 'te-IN';
   if (/[\u0900-\u097F]/u.test(text)) return 'hi-IN';
   return /[a-z]{2}/i.test(text) ? 'en-IN' : previous;
 }
 
 export function createDialogue() {
-  return { workflow: null, caseState: null, language: 'te-IN', evidence: {}, history: [], draft: null, offeredDraft: null };
+  return { workflow: null, caseState: null, language: defaultLanguage, evidence: {}, history: [], draft: null, offeredDraft: null };
 }
 
 const acknowledge = /^(?:yes|ok(?:ay)?|thanks?|thank you|correct|సరే|అవును|ధన్యవాదాలు|ఓకే|हाँ|हां|ठीक है|धन्यवाद|अच्छा)[.!?।\s]*$/iu;
@@ -239,7 +240,13 @@ function finish(dialogue, text, reply, mode, degraded = false) {
 export async function contextualTurn(input, { text, model, signal, sequence, now = new Date(), g2, g3 } = {}) {
   const dialogue = structuredClone(input);
   text = redact(text).trim().slice(0, 1500);
-  const language = detectLanguage(text, dialogue.language);
+  const requestedLanguage = spokenLanguageChange(text);
+  if (requestedLanguage) {
+    dialogue.preferredLanguage = requestedLanguage;
+    dialogue.language = requestedLanguage;
+    return finish(dialogue, text, languageChanged(requestedLanguage), 'local');
+  }
+  const language = dialogue.preferredLanguage || detectLanguage(text, dialogue.language);
   const refusal = dialogue.demoReview && /^(?:no|వద్దు|కాదు|नहीं)[.!?।\s]*$/iu.test(text);
   const g2Command = g2 && dialogue.workflow === 'electricity' ? (refusal ? 'refuse' : demoIntent(text)) : null;
   if (g2Command) {
@@ -328,6 +335,11 @@ export async function contextualTurn(input, { text, model, signal, sequence, now
     }
     return { ...finish(dialogue, text, reply, mode, degraded), modelStage: modelStage ?? { state: 'skipped' } };
   };
+  if (plan.intent === 'language_change') {
+    dialogue.language = plan.language;
+    dialogue.preferredLanguage = plan.language;
+    return finishTurn(languageChanged(plan.language));
+  }
   const shortAck = acknowledge.test(text);
   if (shortAck) {
     const fact = pendingField(dialogue);
@@ -337,7 +349,7 @@ export async function contextualTurn(input, { text, model, signal, sequence, now
     if (!plan.updates.length) plan.intent = 'acknowledge';
     if (!dialogue.workflow) plan.route = 'unclear';
   }
-  dialogue.language = plan.language;
+  dialogue.language = dialogue.preferredLanguage || plan.language;
   const reply = (key) => say(dialogue.language, key);
   if (plan.jurisdiction === 'outside_IN-AP') {
     dialogue.guidanceSources = [];
@@ -389,7 +401,7 @@ export async function contextualTurn(input, { text, model, signal, sequence, now
       dialogue.draft = null;
       dialogue.offeredDraft = null;
       dialogue.demoReview = null;
-      const fieldPrompt = prompts[reviewed.field];
+      const fieldPrompt = prompts[reviewed.field] && say(dialogue.language, reviewed.field);
       return finishTurn(fieldPrompt ? pick(dialogue.language, [
         `ఆ సంఖ్య స్పష్టంగా వినిపించలేదు. ${fieldPrompt}`,
         `रकम साफ़ नहीं सुनाई दी। ${fieldPrompt}`,
@@ -597,11 +609,11 @@ export function dialogueView(dialogue) {
   const assessment = workflow === 'electricity' ? assess(caseState) : null;
   const pension = pensionView(dialogue);
   return {
-    workflow, language, evidence, draft, facts: caseState?.fields || {}, revision: caseState?.revision ?? 0,
+    workflow, language, preferredLanguage: dialogue.preferredLanguage ?? null, evidence, draft, facts: caseState?.fields || {}, revision: caseState?.revision ?? 0,
     assessment, analysis: assessment ? electricityAnalysis(caseState, assessment) : null,
     billEvidence: assessment ? caseState.bills : null, meterEvidence: assessment ? caseState.meter ?? null : null,
     reportedProvider: caseState?.reportedProvider ?? null, reportedPayment: caseState?.reportedPayment ?? null,
-    demoReceipt: dialogue.demoReceipt ?? null,
+    demoReceipt: dialogue.demoReceipt ?? null, demoIssue: dialogue.demoIssue ?? null,
     demoReview: Boolean(dialogue.demoReview), guidanceSources: dialogue.guidanceSources || [],
     pension,
     route: pension ? (pension.visit ? 'visit_requested_by_notice' : 'remote_status_first')

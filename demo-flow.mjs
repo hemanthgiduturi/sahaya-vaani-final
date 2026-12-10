@@ -1,4 +1,4 @@
-import { demoFingerprint } from './demo-store.mjs';
+import { demoFingerprint, demoIssue } from './demo-store.mjs';
 
 const commandPatterns = {
   review: /^(?:review demo submission|review the demo submission|డెమో అభ్యర్థనను సమీక్షించండి|डेमो शिकायत की समीक्षा करें)$/iu,
@@ -33,6 +33,11 @@ const pick = (lang, list) => list[lang === 'te-IN' ? 0 : lang === 'hi-IN' ? 1 : 
 export function applyDemoIntent(dialogue, command, { baseline, analysis, store, sessionId, now, signal }) {
   const { language, draft, caseState } = dialogue;
   const say = key => pick(language, messages[key]);
+  const failed = (error, operation) => {
+    dialogue.demoIssue = demoIssue(error, operation);
+    return say('unavailable');
+  };
+  dialogue.demoIssue = null;
   const ready = draft && draft.revision === caseState?.revision && !dialogue.numericPending &&
     baseline?.amountDelta != null && !analysis?.mismatches.length;
   const fields = { previousAmount: baseline?.values.previousAmount, currentAmount: baseline?.values.currentAmount,
@@ -46,7 +51,7 @@ export function applyDemoIntent(dialogue, command, { baseline, analysis, store, 
     try {
       const saved = dialogue.demoReceipt && store.status(dialogue.demoReceipt.reference);
       return say(saved ? 'demoReceived' : 'noReceipt');
-    } catch { return say('unavailable'); }
+    } catch (error) { return failed(error, 'read'); }
   }
   if (!ready) return say('needsDraft');
   if (command === 'review') {
@@ -71,5 +76,5 @@ export function applyDemoIntent(dialogue, command, { baseline, analysis, store, 
     dialogue.demoFingerprint = fingerprint;
     dialogue.demoReview = null;
     return say(result.duplicate ? 'duplicate' : 'demoReceived');
-  } catch { return say('unavailable'); }
+  } catch (error) { return failed(error, 'submit'); }
 }

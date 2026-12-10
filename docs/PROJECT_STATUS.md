@@ -60,3 +60,11 @@ RC9 adds remote-first pension payment guidance, confirmed notice and supporting-
 The combined 146-test run passed with zero failures and skips. All 132 RC8 tests remain, with assertions updated for the RC9 config label, explicit verification status on research records and Telugu decimal currency rendering. Chromium verified assisted text and offline saved viewing, mocked voice timing and audio playback, injected electricity evidence through a persistent DEMO receipt, and injected pension evidence through print and resume. Key-free Compose passed both workflows and a restart check using the Cloud build CA only during dependency installation. The clean synthetic document kit passed an offline readability check.
 
 Direct primary-source retrieval was blocked. Live RC9 Gemini/Sarvam requests, physical camera capture, natural speech, handset latency and provider recovery remain unverified. G1, G2 and G3 are open. Run the [combined Galaxy A15 acceptance](RC9_ANDROID_ACCEPTANCE.md) and use the [knowledge register](RC9_KNOWLEDGE_REGISTER.md) to prioritize source checks.
+
+## RC10 final stabilization | 10 December 2026
+
+English is the default interface and opening language, with localized Telugu and Hindi. A language switch preserves the case. Document review offers explicit voice confirmation with a tap alternative. Telugu still uses Kavitha. English audition choices apply to the current cloud session.
+
+The founder’s RC9 503, successful extraction and failed DEMO submission reports are recorded in [RC10 validation](RC10_VALIDATION.md). Cloud reproduced the RC9 error with an injected hard-link denial. The handset cause is unconfirmed. RC10 eliminates the hard-link dependency, keeps older receipt lookups compatible, and shows safe failure codes. Conversation and photo extraction have separate model settings and bounded retries.
+
+See the [English walkthrough](RC10_ENGLISH_DEMO.md) and [Galaxy A15 acceptance](RC10_ANDROID_ACCEPTANCE.md). The RC10 handset gates remain open. RC9 remains the rollback at `ebc19b0`.

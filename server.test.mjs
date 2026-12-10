@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { createDemoStore } from './demo-store.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -21,7 +25,7 @@ async function host(t, options) {
 
 test('Express key-free flow owns its case and permits only separately approved local retention', async t => {
   const request = await host(t, { env: {} });
-  assert.deepEqual((await request('config')).data, { contextual: false, sarvam: false, vision: false, release: 'RC9' });
+  assert.deepEqual((await request('config')).data, { contextual: false, sarvam: false, vision: false, release: 'RC10' });
   assert.equal((await request('converse', { text: 'electricity bill' })).status, 401);
   const session = await request('session', { cloud: false });
   assert.equal(session.cache, 'no-store');
@@ -204,4 +208,133 @@ test('RC9 pension upload, document review and local resume keep separate consent
   assert.equal(restored.data.pension.reason, 'identity_verification');
   assert.equal(restored.data.pension.paymentStatus, 'missing');
   assert.equal(restored.data.draft, null);
+});
+
+const localizedJourneys = [
+  { language: 'en-IN', bill: 'My electricity bill has gone up.', pension: 'My pension stopped. I have a notice.',
+    prepare: 'Prepare the draft', review: 'Review demo submission', send: 'Submit to demo service', yes: 'yes',
+    previous: 'Confirm the previous bill.', current: 'Confirm the current bill.', document: 'Confirm the document.',
+    proof: /energy charges rose by ₹1455.*arrears rose by ₹500.*fell by ₹5/ },
+  { language: 'te-IN', bill: 'నా కరెంట్ బిల్లు బాగా పెరిగింది.', pension: 'నా పెన్షన్ రాలేదు. నోటీసు వచ్చింది.',
+    prepare: 'ముసాయిదా సిద్ధం చేయండి', review: 'డెమో అభ్యర్థనను సమీక్షించండి', send: 'డెమో సేవకు పంపండి', yes: 'అవును',
+    previous: 'గత నెల బిల్లు అని నిర్ధారించండి', current: 'ఈ నెల బిల్లు అని నిర్ధారించండి', document: 'పత్రాన్ని నిర్ధారించండి',
+    proof: /1455 రూపాయలు.*500 రూపాయలు.*5 రూపాయలు/ },
+  { language: 'hi-IN', bill: 'मेरा बिजली बिल बढ़ गया है।', pension: 'मेरी पेंशन नहीं मिली। मुझे नोटिस मिला।',
+    prepare: 'मसौदा तैयार करें', review: 'डेमो शिकायत की समीक्षा करें', send: 'डेमो सेवा में भेजें', yes: 'हाँ',
+    previous: 'पिछला बिल की पुष्टि करें।', current: 'इस महीने का बिल की पुष्टि करें।', document: 'दस्तावेज़ की पुष्टि करें।',
+    proof: /1455 रुपये.*500 रुपये.*5 रुपये/ }
+];
+
+async function journey(t, scenario, workflow, documents) {
+  const queue = [...documents];
+  const dir = mkdtempSync(join(tmpdir(), 'sahaya-rc10-journey-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const request = await host(t, { demoStore: createDemoStore(dir),
+    env: { GEMINI_API_KEY: 'fixture', GEMINI_VISION_MODEL: 'vision-only',
+    GEMINI_CONVERSATION_MODEL: 'conversation-only' }, model: async input => {
+    if (!input.workflow) return {
+      language: scenario.language, route: workflow, topic: 'other', intent: 'update',
+      updates: workflow === 'pension' ? [{ field: 'paymentStatus', value: 'missing' }, { field: 'notice', value: 'available' }] : []
+    };
+    return { language: scenario.language, route: workflow, topic: 'other', intent: 'acknowledge', updates: [] };
+  }, documentVision: async (_, __, options) => {
+    assert.equal(options.model, 'vision-only');
+    assert.equal(options.workflow, workflow);
+    const document = queue.shift();
+    assert.ok(document);
+    return { available: true, clear: true, document };
+  } });
+  const initial = await request('session', { cloud: true, language: scenario.language, languageLocked: true });
+  assert.equal(initial.data.language, scenario.language);
+  const id = initial.data.id;
+  let version = 0;
+  let sequence = 0;
+  const emit = async (path, body) => {
+    const response = await request(path, { ...body, version, sequence: ++sequence }, { id });
+    assert.equal(response.status, 200, JSON.stringify(response.data));
+    if (response.data.version != null) version = response.data.version;
+    return response.data;
+  };
+  async function upload(command, checkExplicit = false) {
+    const photo = new FormData();
+    photo.append('file', new Blob([Uint8Array.of(137,80,78,71,13,10,26,10,0)], { type: 'image/png' }), 'synthetic.png');
+    const response = await request('vision', photo, { id, headers: {
+      'X-Sahaya-Version': String(version), 'X-Sahaya-Sequence': String(++sequence), 'X-Sahaya-Consent': 'photo'
+    } });
+    assert.equal(response.status, 200);
+    version = response.data.version;
+    const { approval } = response.data;
+    assert.ok(approval);
+    if (checkExplicit) assert.equal((await emit('document/voice', { approval, text: scenario.yes })).voiceApproval, 'unclear');
+    const next = await emit('document/voice', { approval, text: command });
+    assert.equal(next.language, scenario.language);
+    return next;
+  }
+  return { emit, upload };
+}
+
+for (const scenario of localizedJourneys) {
+  test('mocked photo and explicit voice approval take electricity through persistent DEMO workflow in ' + scenario.language, async t => {
+    const bills = [
+      { provider: 'APEPDCL', amount: 400, units: 110, periodStart: '2026-05-01', periodEnd: '2026-06-01',
+        energyCharge: 349.5, arrears: 0, fixedCharge: 35.5, otherCharges: 15 },
+      { provider: 'APEPDCL', amount: 2350, units: 315, periodStart: '2026-06-01', periodEnd: '2026-07-01',
+        energyCharge: 1804.5, arrears: 500, fixedCharge: 35.5, otherCharges: 10 }
+    ];
+    const { emit, upload } = await journey(t, scenario, 'electricity', bills.map(bill => ({ type: 'electricity_bill', bill })));
+    assert.equal((await emit('converse', { text: scenario.bill })).workflow, 'electricity');
+    await upload(scenario.previous, true);
+    const compared = await upload(scenario.current);
+    assert.equal(compared.assessment.amountDelta, 1950);
+    assert.match(compared.reply, scenario.proof);
+    const draft = await emit('converse', { text: scenario.prepare });
+    assert.match(draft.draft.english, /APEPDCL/);
+    assert.match(draft.draft.telugu, /[\p{Script=Telugu}]/u);
+    await emit('converse', { text: scenario.review });
+    assert.equal((await emit('converse', { text: scenario.yes })).demoReceipt, null);
+    const submitted = await emit('converse', { text: scenario.send });
+    assert.equal(submitted.demoReceipt.officialSubmission, false);
+    const lookup = await emit('demo/status', { reference: submitted.demoReceipt.reference });
+    assert.deepEqual(lookup.receipt, submitted.demoReceipt);
+  });
+  test('mocked photo, reviewed evidence and encrypted save complete pension preparation in ' + scenario.language, async t => {
+    const subjectName = 'Lakshmi Synthetic';
+    const docs = [{ type: 'pension_notice', subjectName, action: 'present_documents', office: 'secretariat',
+      reason: 'bank_verification', period: '2026-10', required: ['bank_record'] },
+      { type: 'bank_record', subjectName, accountState: 'active' }].map(document => ({ ...document, synthetic: true }));
+    const { emit, upload } = await journey(t, scenario, 'pension', docs);
+    assert.equal((await emit('converse', { text: scenario.pension })).pension.reason, 'UNKNOWN');
+    const notice = await upload(scenario.document, true);
+    assert.equal(notice.pension.reason, 'bank_verification');
+    assert.equal(notice.pension.readiness, 'MISSING');
+    const checked = await upload(scenario.document);
+    assert.equal(checked.pension.readiness, 'READY');
+    const draft = await emit('converse', { text: scenario.prepare });
+    assert.match(draft.draft.english, /Bank details verification/);
+    assert.match(draft.draft.telugu, /[\p{Script=Telugu}]/u);
+    const saving = await emit('save/request', {});
+    const stored = await emit('save/approve', { approval: saving.approval });
+    assert.ok(stored.saved.capsule);
+  });
+}
+
+test('English audition choice applies to subsequent speech and explicit language changes keep the same session', async t => {
+  const heard = [];
+  const request = await host(t, { env: { SARVAM_API_KEY: 'fixture' }, textToSpeech: async (text, options) => {
+    heard.push({ text, speaker: options.speaker, language: options.language });
+    return { available: true, audio: 'UklGRg==' };
+  } });
+  const { data: { id, language } } = await request('session', { cloud: true });
+  assert.equal(language, 'en-IN');
+  const audition = await request('tts/audition', { voice: 'zarinaEnglish', pace: 1, preprocess: true }, { id });
+  assert.equal(audition.status, 200);
+  assert.match(heard[0].text, /electricity bill/);
+  assert.equal(heard[0].language, 'en-IN');
+  assert.equal((await request('session/english-voice', { voice: 'zarinaEnglish' }, { id })).status, 200);
+  assert.equal((await request('tts', { version: 0 }, { id })).status, 200);
+  assert.equal(heard[1].speaker, 'zarina_en_conversation');
+  const switched = await request('session/language', { language: 'te-IN', version: 0, sequence: 1 }, { id });
+  assert.equal(switched.data.language, 'te-IN');
+  assert.equal((await request('tts', { version: 1 }, { id })).status, 200);
+  assert.equal(heard[2].speaker, 'kavitha_te_conversation');
 });

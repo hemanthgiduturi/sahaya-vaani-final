@@ -145,6 +145,10 @@ export function guidePension(topic, dialogue) {
     : pick(lang, ['నోటీసులో ఉన్న కారణం', 'नोटिस में दी वजह', 'The notice lists']) + ' ' + label(assessment.reason, lang) + '.';
   const trouble = assessment.checks.find(check => check.state !== 'READY');
   const nextDoc = trouble ? label(trouble.type, lang) + ' — ' + label(trouble.state, lang) + '.' : '';
+  const paperworkReady = assessment.readiness === 'READY' ? pick(lang, [
+    'నోటీసులో కోరిన పత్రాలు సిద్ధంగా కనిపిస్తున్నాయి.', 'नोटिस में माँगे गए कागज़ तैयार दिखते हैं।',
+    'The paperwork listed on the notice appears ready.'
+  ]) : '';
   let reply;
   if (topic === 'cause') reply = reason + ' ' + (journey.notice ? '' : remote);
   else if (['official_rule','eligibility','payment_amount'].includes(topic)) reply = pick(lang, [
@@ -172,7 +176,7 @@ export function guidePension(topic, dialogue) {
     'नोटिस है तो दिखाएँ। उसी से देखें कौन से कागज़ चाहिए।', 'If you have a notice, show it so we can check which documents it asks for.']));
   else if (assessment.visit) reply = [
     pick(lang, ['నోటీసు ప్రకారం పత్రాలతో రావాలని ఉంది.', 'नोटिस में दस्तावेज़ लेकर आने को कहा है।', 'The notice asks you to bring documents in person.']),
-    label(assessment.office, lang) + '.', nextDoc,
+    reason, label(assessment.office, lang) + '.', nextDoc || paperworkReady,
     pick(lang, ['వెళ్లేముందు ఇప్పటికీ రావాలా అని కార్యాలయాన్ని అడగండి.', 'जाने से पहले पूछें कि आना अभी भी ज़रूरी है या नहीं।', 'Contact the office first to confirm a visit is still needed.'])
   ].filter(Boolean).join(' ');
   else if (assessment.paymentStatus === 'delayed') reply = pick(lang, [

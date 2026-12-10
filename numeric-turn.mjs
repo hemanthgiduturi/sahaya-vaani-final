@@ -9,7 +9,7 @@ const hypothetical = /\b(?:if|suppose|hypothetically)\b|అనుకోండి
 const previous = /\b(?:previous|last month|old bill)\b|గత\s*నెల|పోయిన\s*నెల|ముందు\s*నెల|కిందటి\s*నెల|पिछले?\s*(?:महीने|महीना|बिल)/u;
 const current = /\b(?:current|this month|this bill)\b|ఈ\s*నెల|ఈసారి|ఈ\s*బిల్లు|इस\s*(?:महीने|महीना|बार|बिल)|मौजूदा/u;
 const usual = /\b(?:usually|normally|every month|usual)\b|మామూ?లుగా|సాధారణంగా|నెలకు|आम तौर पर|हर महीने/u;
-const money = /₹|\b(?:rupees?|inr|rs)\b|రూపాయ|रुप[ये]/u;
+const money = /₹|\b(?:rupees?|inr|rs|paise|paisa)\b|రూపాయ|పైస|रुप[ये]|पैस/u;
 const kinds = [
   ['Units', /\b(?:units?|kwh)\b|యూనిట్|यूनिट/u],
   ['Days', /\b(?:billing days?|days?)\b|రోజులు|दिन/u],

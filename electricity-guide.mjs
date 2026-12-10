@@ -170,15 +170,19 @@ export function guideElectricity(topic, state, baseline, language) {
       `पिछले बिल से ${amount} रुपये ${increased ? 'ज़्यादा' : 'कम'}।`,
       `That’s ₹${amount} ${increased ? 'more' : 'less'} than the previous bill.`));
   }
-  if (topic === 'billing_breakdown') {
-    const changes = Object.entries(analysis.components).filter(([,value]) => value != null && value !== 0);
+  if (['cause', 'billing_breakdown', 'summary'].includes(topic)) {
+    const changes = Object.entries(analysis.components).filter(([, value]) => value != null && value !== 0);
     const details = changes.map(([key, value]) => {
       const label = pick(language, ...labels[key]);
-      const sign = value > 0 ? '+' : '−';
-      return pick(language, `${label} ${Math.abs(value)} రూపాయలు ${value > 0 ? 'ఎక్కువ' : 'తక్కువ'}`,
-        `${label} ${Math.abs(value)} रुपये ${value > 0 ? 'ज़्यादा' : 'कम'}`, `${label} ${sign}₹${Math.abs(value)}`);
+      const amount = Math.abs(value);
+      return pick(language, `${label} ${amount} రూపాయలు ${value > 0 ? 'పెరిగాయి' : 'తగ్గాయి'}`,
+        `${label} ${amount} रुपये ${value > 0 ? 'बढ़ा' : 'घटा'}`,
+        `${label} ${value > 0 ? 'rose by' : 'fell by'} ₹${amount}`);
     });
-    if (details.length) findings.push(details.join(', ') + '.');
+    if (details.length) {
+      const list = new Intl.ListFormat(language, { style: 'long', type: 'conjunction' });
+      findings.push(list.format(details) + (language === 'hi-IN' ? '।' : '.'));
+    }
   }
   if (topic === 'meter_discrepancy' && !analysis.issues.some(issue => issue.endsWith('_reading_check'))) {
     const bill = state.bills.current;
@@ -203,11 +207,10 @@ export function guideElectricity(topic, state, baseline, language) {
       'Check the billing dates before comparing usage.'));
   }
   if (analysis.status === 'components_reconcile' && !analysis.issues.length) {
-    const components = analysis.possible.filter(key => key in labels && !['higher_usage','longer_period'].includes(key));
-    const names = components.map(name => pick(language, ...labels[name])).join(', ');
-    findings.push(pick(language, `ఛార్జీల తేడాలు కలిపితే ఈ పెరుగుదల వస్తోంది. ${names ? 'పెరిగినవి: ' + names + '. ' : ''}వర్తించే రేటు ఇంకా నిర్ధారించాలి.`,
-      `शुल्कों के अंतर का जोड़ इस बढ़त से मिलता है। ${names ? 'बढ़े हुए शुल्क: ' + names + '। ' : ''}दर की पुष्टि बाकी है।`,
-      `The printed charge changes add up to the increase. ${names ? 'Increases include ' + names + '. ' : ''}The applicable rates still need verification.`));
+    findings.push(pick(language,
+      'బిల్లులో కనిపించిన ఛార్జీల తేడాలు కలిపితే ఈ మొత్తం వస్తోంది. వర్తించే రేటు ఇంకా సరిచూడాలి.',
+      'बिल पर दिए शुल्कों के बदलाव का जोड़ इस बढ़त से मिलता है। लागू दर की पुष्टि बाकी है।',
+      'The printed charge changes add up to the increase. The applicable rates still need verification.'));
   } else if (analysis.possible.length && topic !== 'meter_discrepancy') {
     const names = analysis.possible.slice(0,3).map(name => pick(language, ...labels[name])).join(', ');
     findings.push(pick(language, `బిల్లు మారడానికి ${names} కారణం అయి ఉండొచ్చు. అసలు కారణం ఇంకా నిర్ధారణ కాలేదు.`,

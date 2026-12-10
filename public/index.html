@@ -1,140 +1,143 @@
 <!doctype html>
-<html lang="te">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#ffe4c6">
-  <title>సహాయ వాణి · Sahaya Vaani</title>
+  <title>Sahaya Vaani</title>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
   <main id="home">
-    <header>సహాయ వాణి <span id="network" aria-live="polite"></span></header>
-    <p id="identity">స్వతంత్ర పౌర సహాయకం · Independent civic assistant</p>
-    <button id="orb" aria-label="మాట్లాడండి · Start or interrupt voice">
+    <header><span data-copy>Sahaya Vaani</span> <span id="network" aria-live="polite"></span></header>
+    <p id="identity" data-copy>Independent civic assistant</p>
+    <label class="languageChoice"><span data-copy>Language</span> <select id="language" data-language-picker><option value="en-IN" lang="en">English</option><option value="te-IN" lang="te">తెలుగు</option><option value="hi-IN" lang="hi">हिन्दी</option></select></label>
+    <button id="orb" data-label aria-label="Start or interrupt voice">
       <svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="46" fill="#fffdf8"/><path d="M28 39v22M39 29v42M50 20v60M61 32v36M72 41v18" stroke="#13274b" stroke-width="6" stroke-linecap="round"/></svg>
     </button>
-    <div id="reply" aria-live="polite">నమస్కారం! మీకు ఏం సహాయం కావాలి?</div>
+    <div id="reply" aria-live="polite">Hello! How can I help?</div>
     <div class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-    <p id="status" role="status">మాట్లాడటానికి ఒకసారి తాకండి · Tap once to start</p>
+    <p id="status" role="status">Tap once to start</p>
     <div class="controls">
-      <button id="camera" aria-label="పత్రం చూపించండి · Add a document"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h5l2-3h4l2 3h5v15H3z"/><circle cx="12" cy="13" r="4"/></svg></button>
-      <button id="pause" aria-label="వినడం ఆపండి · Pause voice"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5v14M15 5v14"/></svg></button>
-      <button id="close" aria-label="ముగించండి · Stop voice"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 14 14M19 5 5 19"/></svg></button>
+      <button id="camera" data-label aria-label="Add a document"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h5l2-3h4l2 3h5v15H3z"/><circle cx="12" cy="13" r="4"/></svg></button>
+      <button id="pause" aria-label="Pause voice"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5v14M15 5v14"/></svg></button>
+      <button id="close" data-label aria-label="Stop voice"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 14 14M19 5 5 19"/></svg></button>
     </div>
-    <button class="handle" id="handle" aria-label="Case, text and privacy controls">⌃</button>
+    <button class="handle" id="handle" data-label aria-label="Case, text and privacy controls" data-copy>⌃</button>
   </main>
   <input id="photo" type="file" accept="image/jpeg,image/png,image/webp" hidden>
   <input id="photoCapture" type="file" accept="image/*" capture="environment" hidden>
   <dialog id="drawer">
-    <button id="hide" class="right" aria-label="Close case view">×</button>
-    <h2>Case and Judge View</h2>
+    <button id="hide" class="right" data-label aria-label="Close case view">×</button>
+    <h2 data-copy>Case and Judge View</h2>
     <p id="route"></p>
     <p id="mode"></p>
-    <label>Recognition language <select id="language">
-      <option value="unknown">Detect language (Sarvam)</option>
-      <option value="te-IN">తెలుగు</option><option value="hi-IN">हिन्दी</option><option value="en-IN">English</option>
-    </select></label>
+    <label class="languageChoice"><span data-copy>Language</span> <select id="drawerLanguage" data-language-picker><option value="en-IN" lang="en">English</option><option value="te-IN" lang="te">తెలుగు</option><option value="hi-IN" lang="hi">हिन्दी</option></select></label>
     <form id="assist">
-      <label>Assisted text <input id="typed" autocomplete="off" maxlength="1500"></label>
-      <button>Send</button>
+      <label><span data-copy>Assisted text</span> <input id="typed" autocomplete="off" maxlength="1500"></label>
+      <button data-copy>Send</button>
     </form>
     <p id="drawerReply" aria-live="polite"></p>
     <dl id="fields"></dl>
-    <ul id="guidanceSources" aria-label="Sources used for this guidance"></ul>
+    <ul id="guidanceSources" data-label aria-label="Sources used for this guidance"></ul>
     <section id="demoActions" aria-labelledby="demoHeading">
-      <h3 id="demoHeading">Demo submission and status</h3>
-      <p class="small">The demo service is separate from the electricity provider and government.</p>
+      <h3 id="demoHeading" data-copy>Demo submission and status</h3>
+      <p class="small" data-copy>The demo service is separate from the electricity provider and government.</p>
       <div id="demoButtons" hidden>
-        <button id="demoReview">Review demo submission</button>
-        <button id="demoSend" disabled>Submit to demo service</button>
-        <button id="demoRefuse" disabled>Cancel demo submission</button>
+        <button id="demoReview" data-copy>Review demo submission</button>
+        <button id="demoSend" disabled data-copy>Submit to demo service</button>
+        <button id="demoRefuse" disabled data-copy>Cancel demo submission</button>
       </div>
       <div id="demoReceipt" role="status" hidden>
-        <p><strong>DEMO acknowledgement</strong></p>
+        <p><strong data-copy>DEMO acknowledgement</strong></p>
         <p id="receiptStatus"></p>
         <p id="receiptReference"></p>
         <p id="receiptTime"></p>
       </div>
+      <p id="demoProblem" role="status" hidden></p>
       <form id="demoLookup">
-        <label>DEMO reference <input id="demoLookupReference" autocomplete="off" spellcheck="false" maxlength="37" placeholder="DEMO-…"></label>
-        <button>Check demo status</button>
+        <label><span data-copy>DEMO reference</span> <input id="demoLookupReference" autocomplete="off" spellcheck="false" maxlength="37" placeholder="DEMO-…"></label>
+        <button data-copy>Check demo status</button>
       </form>
       <p id="demoLookupMessage" role="status"></p>
     </section>
-    <button id="review">Read last reply</button>
-    <button id="print" disabled>Print bilingual draft</button>
-    <button id="save" disabled>Review before saving</button>
+    <button id="review" data-copy>Read last reply</button>
+    <button id="print" disabled data-copy>Print bilingual draft</button>
+    <button id="save" disabled data-copy>Review before saving</button>
     <button id="restore" disabled>View saved copy</button>
-    <button id="resumeSavedPension" hidden>Resume saved pension case</button>
-    <button id="newCase">Start a new case</button>
-    <button id="erase">Delete session and saved copy</button>
+    <button id="resumeSavedPension" hidden data-copy>Resume saved pension case</button>
+    <button id="newCase" data-copy>Start a new case</button>
+    <button id="erase" data-copy>Delete session and saved copy</button>
     <details>
-      <summary>Synthetic documents for practice</summary>
+      <summary data-copy>Synthetic documents for practice</summary>
       <ul>
-        <li><a href="/demo/rc9/printable-evidence.pdf" download>Printable electricity and pension kit</a></li>
-        <li><a href="/demo/rc9/electricity-previous.png" download>Previous electricity bill</a></li>
-        <li><a href="/demo/rc9/electricity-current.png" download>Current electricity bill</a></li>
-        <li><a href="/demo/rc9/electricity-usage.png" download>Alternative current electricity bill</a></li>
-        <li><a href="/demo/rc9/meter-display.png" download>Meter display</a></li>
-        <li><a href="/demo/rc9/pension-notice.png" download>Pension verification notice</a></li>
-        <li><a href="/demo/rc9/household-record.png" download>Household record</a></li>
-        <li><a href="/demo/rc9/bank-record.png" download>Bank record</a></li>
-        <li><a href="/demo/rc9/bank-record-updated.png" download>Updated bank record</a></li>
-        <li><a href="/demo/rc9/unreadable-record.png" download>Unreadable page</a></li>
+        <li><a href="/demo/rc9/printable-evidence.pdf" download data-copy>Printable electricity and pension kit</a></li>
+        <li><a href="/demo/rc9/electricity-previous.png" download data-copy>Previous electricity bill</a></li>
+        <li><a href="/demo/rc9/electricity-current.png" download data-copy>Current electricity bill</a></li>
+        <li><a href="/demo/rc9/electricity-usage.png" download data-copy>Alternative current electricity bill</a></li>
+        <li><a href="/demo/rc9/meter-display.png" download data-copy>Meter display</a></li>
+        <li><a href="/demo/rc9/pension-notice.png" download data-copy>Pension verification notice</a></li>
+        <li><a href="/demo/rc9/household-record.png" download data-copy>Household record</a></li>
+        <li><a href="/demo/rc9/bank-record.png" download data-copy>Bank record</a></li>
+        <li><a href="/demo/rc9/bank-record-updated.png" download data-copy>Updated bank record</a></li>
+        <li><a href="/demo/rc9/unreadable-record.png" download data-copy>Unreadable page</a></li>
       </ul>
     </details>
     <details>
-      <summary>Historical bill practice pair</summary>
+      <summary data-copy>Historical bill practice pair</summary>
       <ul>
-        <li><a href="/demo/previous-bill.png" download>Previous bill · ₹400</a></li>
-        <li><a href="/demo/current-bill.png" download>Current bill · ₹1,800</a></li>
-        <li><a href="/demo/unreadable-bill.png" download>Unreadable bill</a></li>
-        <li><a href="/demo/printable-bills.pdf" download>Printable bill pair</a></li>
+        <li><a href="/demo/previous-bill.png" download data-copy>Previous bill · ₹400</a></li>
+        <li><a href="/demo/current-bill.png" download data-copy>Current bill · ₹1,800</a></li>
+        <li><a href="/demo/unreadable-bill.png" download data-copy>Unreadable bill</a></li>
+        <li><a href="/demo/printable-bills.pdf" download data-copy>Printable bill pair</a></li>
       </ul>
     </details>
     <details id="advanced">
-      <summary>Advanced voice diagnostics</summary>
+      <summary data-copy>Advanced voice diagnostics</summary>
       <p id="providers" class="small"></p>
-      <label>Listening pause <select id="endpoint">
-        <option value="1800">1.8 seconds (default)</option>
-        <option value="2400">2.4 seconds (longer pauses)</option>
-        <option value="500">0.5 seconds (experiment)</option>
+      <label><span data-copy>Listening pause</span> <select id="endpoint">
+        <option value="1800" data-copy>1.8 seconds (default)</option>
+        <option value="2400" data-copy>2.4 seconds (longer pauses)</option>
+        <option value="500" data-copy>0.5 seconds (experiment)</option>
       </select></label>
-      <p class="small">Automatic spoken turns only in the timing summary. Measurements stay here until you export them or reload.</p>
+      <p class="small" data-copy>Automatic spoken turns only in the timing summary. Measurements stay here until you export them or reload.</p>
       <pre id="voiceTiming" tabindex="0"></pre>
-      <button id="clearTiming">Reset timing</button>
-      <button id="exportTiming">Export timings</button>
-      <h3>Telugu voice comparison</h3>
-      <p id="auditionSample" lang="te"></p>
-      <label>Voice <select id="auditionVoice"></select></label>
-      <label>Pace <select id="auditionPace"><option>0.90</option><option selected>0.95</option><option>1.00</option></select></label>
-      <label><input id="auditionPreprocess" type="checkbox"> Use provider text preprocessing</label>
-      <button id="auditionPlay" disabled>Play synthetic sample</button>
+      <button id="clearTiming" data-copy>Reset timing</button>
+      <button id="exportTiming" data-copy>Export timings</button>
+      <h3 data-copy>Voice comparison</h3>
+      <label><span data-copy>Sample language</span> <select id="auditionLanguage"><option value="en-IN" lang="en">English</option><option value="te-IN" lang="te">తెలుగు</option><option value="hi-IN" lang="hi">हिन्दी</option></select></label>
+      <p id="auditionSample" lang="en"></p>
+      <label><span data-copy>Voice</span> <select id="auditionVoice"></select></label>
+      <label><span data-copy>Pace</span> <select id="auditionPace"><option>0.90</option><option selected>0.95</option><option>1.00</option></select></label>
+      <label><input id="auditionPreprocess" type="checkbox"> <span data-copy>Use provider text preprocessing</span></label>
+      <button id="auditionPlay" disabled data-copy>Play synthetic sample</button>
+      <button id="auditionUse" disabled data-copy>Use this English voice</button>
       <p id="auditionStatus" role="status"></p>
     </details>
-    <p class="small">Draft assistance and demo submissions. No official submissions. Use synthetic case details and documents.</p>
+    <p class="small" data-copy>Draft assistance and demo submissions. No official submissions. Use synthetic case details and documents.</p>
   </dialog>
   <dialog id="consent">
-    <h2>సహాయ వాణి · Start a session</h2>
-    <p>మైక్, ఆన్‌లైన్ సేవలకు మీ అనుమతి కావాలి. మీరు కోరితే మాత్రమే ఈ పరికరంలో కేసు కాపీని భద్రపరుస్తాం.</p>
-    <p>Cloud mode sends speech to Sarvam and case text to the configured Gemini service. Photos need separate approval. Saving a copy is optional.</p>
-    <button id="allowCloud">Allow cloud session</button>
-    <button id="allowBrowser">Allow browser voice</button>
-    <button id="allowText">Use assisted text</button>
-    <button id="decline">Not now</button>
-    <p class="small">Browser speech may also use a remote service. This option uses limited local case rules.</p>
+    <h2 data-copy>Start a session</h2>
+    <label class="languageChoice"><span data-copy>Language</span> <select id="consentLanguage" data-language-picker><option value="en-IN" lang="en">English</option><option value="te-IN" lang="te">తెలుగు</option><option value="hi-IN" lang="hi">हिन्दी</option></select></label>
+    <p data-copy>Cloud mode sends speech to Sarvam and case text to the configured Gemini service. Photos need separate approval. Saving a copy is optional.</p>
+    <button id="allowCloud" data-copy>Allow cloud session</button>
+    <button id="allowBrowser" data-copy>Allow browser voice</button>
+    <button id="allowText" data-copy>Use assisted text</button>
+    <button id="decline" data-copy>Not now</button>
+    <p class="small" data-copy>Browser speech may also use a remote service. This option uses limited local case rules.</p>
   </dialog>
   <dialog id="approval">
     <h2 id="approvalTitle"></h2>
     <p id="approvalDetails"></p>
     <div id="billPeriod" hidden>
-      <label>Bill period <select id="billSlot"><option value="">Choose the bill…</option><option value="current">Current</option><option value="previous">Previous</option></select></label>
+      <label><span data-copy>Bill period</span> <select id="billSlot"><option value="" data-copy>Choose the bill…</option><option value="current" data-copy>Current</option><option value="previous" data-copy>Previous</option></select></label>
     </div>
     <button id="approve">Confirm</button>
-    <button id="takePhoto" hidden>Take a photo</button>
-    <button id="reject">Cancel</button>
+    <button id="takePhoto" hidden data-copy>Take a photo</button>
+    <p id="approvalVoiceHint" role="status" hidden></p>
+    <button id="approvalVoice" hidden data-copy>Confirm by voice</button>
+    <button id="reject" data-copy>Cancel</button>
   </dialog>
   <section id="paper" hidden></section>
   <script type="module" src="/app.js"></script>

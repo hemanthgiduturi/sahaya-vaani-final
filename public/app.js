@@ -1,8 +1,21 @@
+import { localizeShell, readableValue, translate } from './locale.js';
 import { createDiagnostics, voiceErrorCode } from './diagnostics.js';
 import { captureAudio, captureBrowser, looksLikeEcho, normalizeSpeech, playAudio, speakDevice, unlockAudio, VoiceError } from './voice.js';
 
 const $ = id => document.getElementById(id);
 const savedKey = 'sahaya-vaani-rc6-saved-case';
+const languageKey = 'sahaya-vaani-language';
+const supportedLanguages = ['en-IN', 'te-IN', 'hi-IN'];
+let preferredLanguage = null;
+try {
+  const saved = localStorage.getItem(languageKey);
+  if (supportedLanguages.includes(saved)) preferredLanguage = saved;
+} catch {}
+let statusKey = 'start';
+let shellLanguage;
+let voiceCatalog;
+let lookupIssue;
+
 let config = {};
 let session = null;
 let view = {};
@@ -16,6 +29,7 @@ let lastReply = null;
 let lastPlayed = null;
 let playbackEnded = 0;
 let currentMode = 'limited';
+let conversationIssue;
 let outputProvider = '—';
 let inputProvider = '—';
 let savedView = null;
@@ -27,6 +41,7 @@ let lookedUpReceipt = null;
 const diagnostics = createDiagnostics();
 
 const localized = {
+  start: ['మొదలుపెట్టడానికి ఒకసారి తాకండి', 'शुरू करने के लिए एक बार दबाएँ', 'Tap once to start'],
   greet: ['నమస్కారం! మీకు ఏం సహాయం కావాలి?', 'नमस्कार! मैं आपकी क्या मदद करूँ?', 'Hello! How can I help?'],
   listening: ['వింటున్నాను…', 'सुन रहा हूँ…', 'Listening…'],
   thinking: ['అర్థం చేసుకుంటున్నాను…', 'समझ रहा हूँ…', 'Thinking…'],
@@ -49,30 +64,47 @@ const localized = {
   deleted: ['స్థానిక కేసు కాపీ తొలగించాను.', 'इस डिवाइस पर केस की कॉपी हटा दी।', 'I removed the saved copy from this device.']
 };
 
-const language = () => view.language || ($('language').value !== 'unknown' ? $('language').value : 'te-IN');
+const language = () => view.language || preferredLanguage || 'en-IN';
+const t = key => translate(key, language());
+const valueText = value => readableValue(value, language());
 const message = key => localized[key][language() === 'te-IN' ? 0 : language() === 'hi-IN' ? 1 : 2];
 const open = dialog => { if (!dialog.open) dialog.showModal(); };
 
 function status(state, key) {
   document.body.dataset.state = state;
-  $('status').textContent = message(key);
-  $('pause').setAttribute('aria-label', active ? 'ఆపండి · Pause voice' : 'కొనసాగించండి · Resume voice');
+  statusKey = key;
+  $('status').textContent = message(statusKey);
+  $('pause').setAttribute('aria-label', t(active ? 'Pause voice' : 'Resume voice'));
 }
 
 function render() {
-  $('network').textContent = navigator.onLine ? 'Online' : 'Offline';
-  $('route').textContent = view.draft ? view.draft.title.join(' / ') + ' · Prepared · Not submitted'
-    : view.workflow === 'electricity' ? 'Electricity billing' : view.workflow === 'pension' ? 'Stopped pension' : 'No active case';
-  $('mode').textContent = currentMode === 'contextual' ? 'Contextual model · civic guidance checked by the application'
-    : 'Limited assistance · live contextual model inactive for this turn';
-  $('providers').textContent = `Input: ${inputProvider} · Output: ${outputProvider}`;
+  if (shellLanguage !== language()) {
+    shellLanguage = language();
+    localizeShell(document, shellLanguage);
+    $('status').textContent = message(statusKey);
+    if (!session && !lastReply) {
+      $('reply').textContent = message('greet');
+      $('reply').lang = shellLanguage.slice(0, 2);
+    }
+  }
+  for (const select of document.querySelectorAll('[data-language-picker]')) select.value = shellLanguage;
+  $('pause').setAttribute('aria-label', t(active ? 'Pause voice' : 'Resume voice'));
+  $('network').textContent = t(navigator.onLine ? 'Online' : 'Offline');
+  const caseName = t(view.workflow === 'electricity' ? 'Electricity billing' : view.workflow === 'pension' ? 'Stopped pension' : 'No active case');
+  $('route').textContent = view.draft ? caseName + ' · ' + t('Prepared · Not submitted') : caseName;
+  $('mode').textContent = t(currentMode === 'contextual' ? 'Contextual model · civic guidance checked by the application'
+    : conversationIssue === 'provider_overloaded' ? 'The conversation service is busy. Limited assistance is active.'
+      : 'Limited assistance · live contextual model inactive for this turn');
+  $('providers').textContent = t('Input') + ' · ' + t(inputProvider) + ' / ' + t('Output') + ' · ' + t(outputProvider);
   renderCase();
   renderDiagnostics();
-  $('auditionPlay').disabled = voiceMode !== 'cloud' || !session || !config.sarvam;
+  $('auditionPlay').disabled = voiceMode !== 'cloud' || !session || !config.sarvam || !$('auditionVoice').value;
+  $('auditionUse').hidden = $('auditionLanguage').value !== 'en-IN';
+  $('auditionUse').disabled = $('auditionPlay').disabled;
   $('print').disabled = !view.draft;
   $('save').disabled = !view.workflow;
   $('restore').disabled = !readSaved();
-  $('restore').textContent = savedView ? 'Back to active case' : 'View saved copy';
+  $('restore').textContent = t(savedView ? 'Back to active case' : 'View saved copy');
   $('resumeSavedPension').hidden = !readSaved()?.capsule || Boolean(view.workflow);
   renderDemo();
   renderSources();
@@ -94,8 +126,8 @@ function renderCase() {
     if (value == null) return;
     const title = document.createElement('dt');
     const details = document.createElement('dd');
-    title.textContent = label;
-    details.textContent = String(value).replaceAll('_',' ');
+    title.textContent = t(label);
+    details.textContent = valueText(value);
     nodes.push(title, details);
   }
   if (savedView) row('View', 'Saved copy');
@@ -104,34 +136,34 @@ function renderCase() {
     const value = snapshot.assessment?.values[key] ?? reported;
     const currency = /(?:Amount|Arrears|Charges)$/.test(key) ? '₹' : '';
     if (snapshot.assessment?.conflicts.includes(key)) {
-      row(title + ' · your report', currency + reported);
-      row(title + ' · confirmed photo', currency + value);
+      row(t(title) + ' · ' + t('your report'), currency + reported);
+      row(t(title) + ' · ' + t('confirmed photo'), currency ? currency + value : valueText(value));
     } else if (value != null) {
-      row(title, currency + value);
+      row(title, currency ? currency + value : valueText(value));
     }
   }
   if (snapshot.assessment?.amountDelta != null) {
     const delta = snapshot.assessment.amountDelta;
     const photoAmountConflict = snapshot.assessment.conflicts.some(key => key.endsWith('Amount'));
     row(photoAmountConflict ? 'Bill difference from confirmed photos' : 'Bill difference',
-      delta < 0 ? '₹' + -delta + ' less' : '₹' + delta);
+      delta < 0 ? t('Less by') + ' ₹' + -delta : '₹' + delta);
   }
   row('Provider', snapshot.analysis?.provider);
   if (snapshot.reportedPayment != null) row('Payment · citizen report', '₹' + snapshot.reportedPayment);
   if (snapshot.analysis?.printedPaymentCredit != null) row('Payment credit · current bill',
     '₹' + snapshot.analysis.printedPaymentCredit + (snapshot.analysis.paymentPostedOn ? ' · ' + snapshot.analysis.paymentPostedOn : ''));
-  if (snapshot.analysis?.mismatches.includes('provider')) row('Provider · your report', snapshot.reportedProvider);
+  if (snapshot.analysis?.mismatches.includes('provider')) row(t('Provider') + ' · ' + t('your report'), snapshot.reportedProvider);
   for (const [slot, bill] of Object.entries(snapshot.billEvidence || {})) {
     const label = slot === 'previous' ? 'Previous photo' : 'Current photo';
-    if (snapshot.analysis?.mismatches.includes('provider')) row(label + ' provider', bill.provider);
-    if (bill.periodStart && bill.periodEnd) row(label + ' dates', `${bill.periodStart} to ${bill.periodEnd}`);
-    if (bill.readingStart != null && bill.readingEnd != null) row(label + ' readings', `${bill.readingStart} → ${bill.readingEnd}`);
-    if (bill.fixedCharge != null) row(label + ' fixed charge', '₹' + bill.fixedCharge);
-    if (bill.energyCharge != null) row(label + ' energy charge', '₹' + bill.energyCharge);
+    if (snapshot.analysis?.mismatches.includes('provider')) row(t(label) + ' · ' + t('Provider'), bill.provider);
+    if (bill.periodStart && bill.periodEnd) row(t(label) + ' · ' + t('Dates'), `${bill.periodStart} to ${bill.periodEnd}`);
+    if (bill.readingStart != null && bill.readingEnd != null) row(t(label) + ' · ' + t('Readings'), `${bill.readingStart} → ${bill.readingEnd}`);
+    if (bill.fixedCharge != null) row(t(label) + ' · ' + t('Fixed charges'), '₹' + bill.fixedCharge);
+    if (bill.energyCharge != null) row(t(label) + ' · ' + t('Energy charges'), '₹' + bill.energyCharge);
   }
   if (snapshot.analysis?.mismatches.length) {
     const labels = { provider: 'Provider names', billing_period: 'Bill dates or photo order' };
-    row('Resolve before review', snapshot.analysis.mismatches.map(key => caseLabels[key] || labels[key] || key).join(', '));
+    row('Resolve before review', snapshot.analysis.mismatches.map(key => t(caseLabels[key] || labels[key] || key)).join(', '));
   }
   if (snapshot.meterEvidence) {
     row('Meter photo · display', snapshot.meterEvidence.read);
@@ -170,9 +202,21 @@ function renderDemo() {
   $('demoSend').disabled = !view.demoReview || !view.draft;
   $('demoRefuse').disabled = !view.demoReview;
   $('demoReceipt').hidden = !receipt;
-  $('receiptStatus').textContent = receipt ? 'Received by the demo service. No official submission.' : '';
+  $('receiptStatus').textContent = receipt ? t('Received by the demo service. No official submission.') : '';
   $('receiptReference').textContent = receipt?.reference || '';
-  $('receiptTime').textContent = receipt ? new Date(receipt.receivedAt).toLocaleString() : '';
+  $('receiptTime').textContent = receipt ? new Date(receipt.receivedAt).toLocaleString(language()) : '';
+  const issue = lookupIssue || view.demoIssue;
+  $('demoProblem').hidden = !issue;
+  if (issue) {
+    const action = ({
+      storage_permission: 'Use a writable folder inside private Termux storage for the demo ledger.',
+      storage_path: 'Use a writable folder inside private Termux storage for the demo ledger.',
+      storage_unsupported: 'Use a writable folder inside private Termux storage for the demo ledger.',
+      storage_full: 'Free some device storage and retry the reviewed submission.',
+      invalid_receipt_request: 'The recorded request needs review. Reopen the draft and review it before retrying.'
+    })[issue.code] || 'The ledger could not be read or written. Keep the folder and check the diagnostic code.';
+    $('demoProblem').textContent = t(action) + ' (' + issue.operation + '/' + issue.code + ')';
+  } else $('demoProblem').textContent = '';
 }
 
 function renderSources() {
@@ -184,14 +228,13 @@ function renderSources() {
       link.href = source.sourceUrl;
       link.rel = 'noreferrer';
       link.target = '_blank';
-      link.textContent = source.applicability;
-      item.append(link, ' · verified ' + source.retrievalDate);
-    } else item.textContent = ({
+      link.textContent = source.authority || t('Verified source');
+      item.append(link, ' · ' + t('Verified source') + ' · ' + source.retrievalDate);
+    } else item.textContent = t(({
       conflicting: 'Conflicting sources',
       secondary_supported: 'Research reference',
       superseded: 'Historical reference'
-    })[source.status] + ' · ' + source.limitation;
-    if (source.status === 'unverified') item.textContent = 'Source verification pending · ' + source.limitation;
+    })[source.status] || 'Source verification pending') + (source.authority ? ' · ' + source.authority : '');
     return item;
   }));
 }
@@ -243,7 +286,14 @@ async function api(path, data, { signal, headers = {}, id = session } = {}) {
 
 function adopt(result) {
   if (Number.isInteger(result.version) && result.version >= (view.version || 0)) view = result;
-  if (result.mode && result.mode !== 'local') currentMode = result.mode;
+  if (result.preferredLanguage && result.preferredLanguage !== preferredLanguage) {
+    preferredLanguage = result.preferredLanguage;
+    try { localStorage.setItem(languageKey, preferredLanguage); } catch {}
+  }
+  if (result.mode && result.mode !== 'local') {
+    currentMode = result.mode;
+    conversationIssue = result.modelStage?.error;
+  }
   render();
 }
 
@@ -376,7 +426,7 @@ async function hear(signal) {
       const body = new FormData();
       body.append('file', capture.blob, 'turn');
       const recognized = await api('stt', body, { signal, headers: {
-        'X-Sahaya-Consent': 'speech', 'X-Sahaya-Language': $('language').value
+        'X-Sahaya-Consent': 'speech', 'X-Sahaya-Language': 'unknown'
       } });
       signal.throwIfAborted();
       if (!recognized.text?.trim()) {
@@ -399,7 +449,7 @@ async function hear(signal) {
   }
   if (voiceMode === 'browser') {
     inputProvider = 'Browser speech recognition';
-    return { text: await captureBrowser($('language').value === 'unknown' ? language() : $('language').value, signal) };
+    return { text: await captureBrowser(language(), signal) };
   }
   throw new VoiceError('capture_unsupported');
 }
@@ -412,13 +462,30 @@ async function recover(error, signal) {
       ['not-allowed', 'service-not-allowed'].includes(error.code)) key = 'permission';
   if (['NotFoundError', 'NotReadableError'].includes(error.name) ||
       ['audio-capture', 'capture_unsupported'].includes(error.code)) key = 'noMic';
-  if (error.status === 401) {
+  if (error.status === 401 && !error.error?.startsWith('provider_')) {
     session = null;
     key = 'expired';
   }
-  try { await speak(message(key), signal, { cue: true }); }
+  const busyCopy = error.service === 'vision'
+    ? 'The document service is busy. Your approved details are unchanged. Try the photo again shortly.'
+    : 'The voice service is busy. Your case is still open. Try again shortly.';
+  const errorCopy = {
+    provider_overloaded: busyCopy,
+    provider_rate: busyCopy,
+    provider_config: 'The provider settings need attention. Check the configured model and credentials.',
+    provider_auth: 'The provider settings need attention. Check the configured model and credentials.',
+    provider_input: 'The provider settings need attention. Check the configured model and credentials.',
+    invalid_upload: 'This file could not be read. Choose a JPEG, PNG or WebP image under 8 MB.',
+    invalid_photo: 'This file could not be read. Choose a JPEG, PNG or WebP image under 8 MB.',
+    session_rate: 'The session is busy. Wait a moment and retry.',
+    busy: 'The session is busy. Wait a moment and retry.',
+    approval_required: 'Could not complete approval. Reopen the review and try again.'
+  }[error.error || error.code];
+  const feedback = errorCopy ? t(errorCopy) : message(key);
+  try { await speak(feedback, signal, { cue: true }); }
   catch { if (signal.aborted) return; }
-  if (outputProvider !== 'Unavailable') status('paused', key);
+  status('paused', key);
+  if (errorCopy) $('status').textContent = feedback;
 }
 
 const commands = {
@@ -466,11 +533,8 @@ async function doTurn(text, signal, { trace, speechEnd } = {}) {
   if (!result.reply) diagnostics.mark(trace, 'firstAudio', { state: 'skipped' });
   if (result.reply) lastReply = result;
   if (result.demoReceipt?.reference !== lookedUpReceipt?.reference) lookedUpReceipt = null;
+  lookupIssue = null;
   renderDemo();
-  if (result.degraded) {
-    $('mode').textContent = message('limited');
-    await speak(message('limited'), signal, { cue: true });
-  }
   await speak(result.reply, signal, { version: result.version, lang: result.language, trace, speechEnd });
 }
 
@@ -511,12 +575,15 @@ function run(work) {
 
 async function begin(mode) {
   voiceMode = mode;
-  const result = await api('session', { cloud: mode === 'cloud', language: $('language').value }, { id: null });
+  const result = await api('session', { cloud: mode === 'cloud', language: language(), languageLocked: Boolean(preferredLanguage) }, { id: null });
   session = result.id;
   sequence = 0;
   view = result;
   currentMode = 'limited';
-  lastReply = null;
+  conversationIssue = undefined;
+  lastReply = result.greeting ? { reply: result.greeting, version: result.version, language: result.language } : null;
+  $('reply').textContent = result.greeting || message('greet');
+  $('reply').lang = language().slice(0, 2);
   $('consent').close();
   render();
   if (mode === 'text' || (mode === 'cloud' && !config.sarvam)) {
@@ -529,6 +596,30 @@ async function begin(mode) {
     await speak(result.greeting || message('greet'), signal, { version: result.version, lang: result.language, trace: diagnostics.begin('greeting') });
     await listen(signal);
   });
+}
+
+for (const select of document.querySelectorAll('[data-language-picker]')) {
+  select.onchange = () => {
+    const target = select.value;
+    if (!supportedLanguages.includes(target)) return;
+    if (!session) {
+      preferredLanguage = target;
+      try { localStorage.setItem(languageKey, target); } catch {}
+      render();
+      return;
+    }
+    const resumeVoice = active;
+    stopWork();
+    run(async signal => {
+      const result = await mutate('session/language', { language: target }, signal);
+      preferredLanguage = target;
+      try { localStorage.setItem(languageKey, target); } catch {}
+      lastReply = result;
+      active = resumeVoice && !document.hidden;
+      await speak(result.reply, signal, { version: result.version, lang: result.language });
+      if (active && !signal.aborted) await listen(signal);
+    });
+  };
 }
 
 function resume() {
@@ -590,15 +681,30 @@ $('review').onclick = () => {
   }));
 };
 
+const documentLabels = {
+  provider: 'Provider', amount: 'Amount due', units: 'Units', days: 'Billing days',
+  periodStart: 'Period start', periodEnd: 'Period end', readingStart: 'Previous meter reading',
+  readingEnd: 'Current meter reading', energyCharge: 'Energy charges', fixedCharge: 'Fixed charges',
+  arrears: 'Arrears', otherCharges: 'Other charges', tariffCategory: 'Tariff category',
+  paymentCredited: 'Payment credit', paymentPostedOn: 'Payment posted on', meterRef: 'Meter reference',
+  register: 'Meter register', meterChanged: 'Meter changed', at: 'Capture date', read: 'Meter reading'
+};
+const monetaryDocumentFields = new Set(['amount', 'energyCharge', 'fixedCharge', 'arrears', 'otherCharges', 'paymentCredited']);
+
 function requestApproval(kind, label, details, { token = null, slot = false, resumeVoice = false } = {}) {
   approval = { kind, token, resumeVoice };
-  $('approvalTitle').textContent = label;
-  $('approvalDetails').textContent = details;
+  $('approvalTitle').textContent = t(label);
+  $('approvalDetails').textContent = t(details);
   $('billPeriod').hidden = !slot;
   $('billSlot').value = '';
-  $('approve').textContent = kind === 'upload' ? 'Choose an image' : 'Confirm';
+  $('approve').textContent = t(kind === 'upload' ? 'Choose an image' : 'Confirm');
   $('takePhoto').hidden = kind !== 'upload';
   $('approve').disabled = slot;
+  $('approvalVoice').hidden = kind !== 'document' || !(voiceMode === 'browser' || voiceMode === 'cloud' && config.sarvam);
+  $('approvalVoiceHint').hidden = $('approvalVoice').hidden;
+  $('approvalVoiceHint').textContent = t(slot
+    ? 'Say “confirm the previous bill” or “confirm the current bill”.'
+    : 'Say “confirm the document” to save these reviewed details to the active case.');
   open($('approval'));
 }
 
@@ -610,7 +716,7 @@ function offerPhoto() {
     run(signal => speak(message(config.vision ? 'caseFirst' : 'noVision'), signal, { cue: true }));
     return;
   }
-  requestApproval('upload', 'పత్రం పంపాలా? · Send a photo for analysis?',
+  requestApproval('upload', 'Send a photo for analysis?',
     'With your approval, the next photo will be sent to Gemini. Place the page flat in good light, include all corners, and use a synthetic document.',
     { resumeVoice });
 }
@@ -637,13 +743,17 @@ function uploadPhoto(event) {
       } });
       signal.throwIfAborted();
       adopt(result);
+    } catch (error) {
+      error.service = 'vision';
+      throw error;
     } finally {
       if (pendingSequence === next) pendingSequence = null;
     }
     if (result.approval) requestApproval('document', 'Review the extracted details',
       result.proposal.bill || result.proposal.meter
         ? Object.entries(result.proposal.bill || result.proposal.meter).filter(([, value]) => value != null)
-          .map(([key,value]) => `${key}: ${value}`).join(' · ')
+          .map(([key,value]) => t(documentLabels[key] || key) + ' · ' +
+            (monetaryDocumentFields.has(key) ? '₹' : '') + valueText(value)).join(' · ')
         : result.proposal.summary || result.reply,
       { token: result.approval, slot: !!result.proposal.bill, resumeVoice: selection.resumeVoice });
     if (result.reply) lastReply = result;
@@ -670,7 +780,7 @@ $('save').onclick = () => {
   stopWork();
   run(async signal => {
     const result = await mutate('save/request', {}, signal);
-    requestApproval('save', 'ఈ పరికరంలో భద్రపరచాలా? · Save a copy on this device?',
+    requestApproval('save', 'Save a copy on this device?',
     'This stores a case summary in this browser. A pension case also includes an encrypted resume copy. Audio, photos and the conversation transcript are excluded.',
       { token: result.approval });
   });
@@ -685,10 +795,7 @@ $('approve').onclick = () => {
   run(async signal => {
     if (selected.kind === 'document') {
       const result = await mutate('document/approve', { approval: selected.token, slot: $('billSlot').value }, signal);
-      if (result.reply) lastReply = result;
-      active = selected.resumeVoice && !document.hidden;
-      await speak(result.reply || message('documentAdded'), signal, { version: result.version, lang: result.language });
-      if (active && !signal.aborted) await listen(signal);
+      await finishDocument(result, selected, signal);
     } else if (selected.kind === 'save') {
       const result = await mutate('save/approve', { approval: selected.token }, signal);
       localStorage.setItem(savedKey, JSON.stringify(result.saved));
@@ -703,6 +810,45 @@ $('approve').onclick = () => {
     }
   });
 };
+async function finishDocument(result, selected, signal) {
+  if (result.reply) lastReply = result;
+  active = selected.resumeVoice && !document.hidden;
+  await speak(result.reply || message('documentAdded'), signal, { version: result.version, lang: result.language });
+  if (active && !signal.aborted) await listen(signal);
+}
+
+$('approvalVoice').onclick = () => {
+  const selected = approval;
+  if (selected?.kind !== 'document') return;
+  unlockAudio();
+  stopWork();
+  run(async signal => {
+    $('approvalVoice').disabled = true;
+    $('approvalVoiceHint').textContent = message('listening');
+    let result;
+    try {
+      const spoken = await hear(signal);
+      signal.throwIfAborted();
+      result = spoken.text ? await mutate('document/voice', {
+        approval: selected.token, slot: $('billSlot').value, text: spoken.text
+      }, signal) : { voiceApproval: 'unclear' };
+    } finally { $('approvalVoice').disabled = false; }
+    if (result.voiceApproval) {
+      if (result.slot) {
+        $('billSlot').value = result.slot;
+        $('billSlot').onchange();
+      }
+      $('approvalVoiceHint').textContent = t($('billPeriod').hidden
+        ? 'Say “confirm the document” to save these reviewed details to the active case.'
+        : 'Say “confirm the previous bill” or “confirm the current bill”.');
+      return;
+    }
+    approval = null;
+    $('approval').close();
+    await finishDocument(result, selected, signal);
+  });
+};
+
 function rejectApproval() {
   const selected = approval;
   approval = null;
@@ -730,6 +876,7 @@ $('demoLookup').onsubmit = event => {
     return;
   }
   const reference = $('demoLookupReference').value.trim();
+  lookupIssue = null;
   $('demoLookupMessage').textContent = '';
   lookedUpReceipt = null;
   renderDemo();
@@ -741,8 +888,10 @@ $('demoLookup').onsubmit = event => {
     renderDemo();
   }).catch(error => {
     if (session !== id) return;
-    $('demoLookupMessage').textContent = error.status === 404
-      ? 'That demo reference was not found.' : 'Demo status is unavailable. Try again.';
+    lookupIssue = error.demoIssue;
+    renderDemo();
+    $('demoLookupMessage').textContent = t(error.status === 404
+      ? 'That demo reference was not found.' : 'Demo status is unavailable. Try again.');
   });
 };
 
@@ -765,7 +914,7 @@ $('resumeSavedPension').onclick = () => {
         { token: result.approval });
     } catch (error) {
       if (signal.aborted) throw error;
-      $('reply').textContent = error.status === 400 ? 'This saved copy cannot be opened by this installation.' : 'Could not resume this case. Try again.';
+      $('reply').textContent = t(error.status === 400 ? 'This saved copy cannot be opened by this installation.' : 'Could not resume this case. Try again.');
     }
   });
 };
@@ -776,12 +925,14 @@ async function closeSession() {
   session = null;
   cachedAudio = null;
   lookedUpReceipt = null;
+  lookupIssue = null;
   photoSelection = null;
   $('demoLookupReference').value = '';
   $('demoLookupMessage').textContent = '';
   view = {};
   lastReply = null;
   $('drawerReply').textContent = '';
+  $('reply').textContent = message('greet');
   render();
   if (id) await api('session/delete', {}, { id });
 }
@@ -792,7 +943,7 @@ $('erase').onclick = async () => {
     await closeSession();
     $('reply').textContent = message('deleted');
   } catch {
-    $('reply').textContent = 'Could not reach the server. Any open session expires automatically.';
+    $('reply').textContent = t('Could not reach the server. Any open session expires automatically.');
   }
 };
 $('newCase').onclick = async () => {
@@ -806,7 +957,7 @@ $('print').onclick = () => {
   if (!view.draft) return;
   const draft = view.draft;
   const paper = $('paper');
-  const contents = [draft.date, ...draft.title, 'Prepared · Not submitted', '',
+  const contents = [draft.date, ...draft.title, t('Prepared · Not submitted'), '',
     draft.english, draft.telugu, '', draft.details, '',
     ...draft.checklist.map(item => item.join('\n')), draft.qualifier, draft.qualifierTe,
     '', draft.operatorSlip, draft.routeGuidance, [draft.officialPortal, draft.channel].filter(Boolean).join(' · ')
@@ -837,11 +988,11 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) stopW
 
 $('clearTiming').onclick = () => { diagnostics.clear(); renderDiagnostics(); };
 $('exportTiming').onclick = () => {
-  const bytes = new Blob([JSON.stringify({ release: 'RC8', ...diagnostics.report() }, null, 2)], { type: 'application/json' });
+  const bytes = new Blob([JSON.stringify({ release: 'RC10', ...diagnostics.report() }, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(bytes);
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'Sahaya_Vaani_RC8_voice_timings.json';
+  link.download = 'Sahaya_Vaani_RC10_voice_timings.json';
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
@@ -852,7 +1003,7 @@ $('auditionPlay').onclick = () => {
     const trace = diagnostics.begin('audition');
     const button = $('auditionPlay');
     button.disabled = true;
-    $('auditionStatus').textContent = 'Preparing the sample…';
+    $('auditionStatus').textContent = t('Preparing the sample…');
     const started = performance.now();
     try {
       const result = await api('tts/audition', { voice: $('auditionVoice').value,
@@ -860,13 +1011,13 @@ $('auditionPlay').onclick = () => {
       if (!result.audio) throw new VoiceError('invalid_audio');
       diagnostics.mark(trace, 'tts', result.stage || { state: 'ok', ms: performance.now() - started });
       await playAudio(result.audio, signal, playbackEvents(trace));
-      $('auditionStatus').textContent = 'Played ' + result.speaker + ' · ' + result.model;
+      $('auditionStatus').textContent = t('Played') + ' ' + result.speaker + ' · ' + result.model;
     } catch (error) {
       const code = voiceErrorCode(error, signal);
       diagnostics.mark(trace, trace.tts?.state === 'ok' ? 'playback' : 'tts', error.stage || {
         state: code === 'cancelled' ? 'cancelled' : 'failed', error: code
       });
-      $('auditionStatus').textContent = 'Sample unavailable · ' + code.replaceAll('_', ' ');
+      $('auditionStatus').textContent = t('Sample unavailable') + ' · ' + code;
     } finally {
       render();
     }
@@ -874,14 +1025,29 @@ $('auditionPlay').onclick = () => {
 };
 
 try { config = await api('config', undefined, { id: null }); } catch { status('paused', 'retry'); }
+function showAuditionVoices() {
+  if (!voiceCatalog) return;
+  const sampleLanguage = $('auditionLanguage').value;
+  $('auditionSample').lang = sampleLanguage.slice(0, 2);
+  $('auditionSample').textContent = voiceCatalog.samples?.[sampleLanguage] || voiceCatalog.sample;
+  const options = Object.entries(voiceCatalog.voices).filter(([, voice]) => (voice.language || 'te-IN') === sampleLanguage)
+    .map(([id, voice]) => new Option(voice.label, id));
+  $('auditionVoice').replaceChildren(...options);
+  render();
+}
+$('auditionLanguage').onchange = showAuditionVoices;
+$('auditionUse').onclick = () => {
+  stopWork();
+  run(async signal => {
+    await api('session/english-voice', { voice: $('auditionVoice').value }, { signal });
+    cachedAudio = null;
+    $('auditionStatus').textContent = t('English voice selected for this session.');
+  });
+};
 api('voice-catalog', undefined, { id: null }).then(catalog => {
-  $('auditionSample').textContent = catalog.sample;
-  for (const [id, voice] of Object.entries(catalog.voices)) {
-    const option = document.createElement('option');
-    option.value = id;
-    option.textContent = voice.label;
-    $('auditionVoice').append(option);
-  }
+  voiceCatalog = catalog;
+  $('auditionLanguage').value = language();
+  showAuditionVoices();
 }).catch(() => {});
 $('allowCloud').hidden = !config.contextual && !config.sarvam;
 render();

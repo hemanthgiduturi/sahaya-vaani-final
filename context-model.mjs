@@ -1,9 +1,10 @@
-import { httpFailure, ProviderFailure, providerFailure } from './provider-status.mjs';
+import { ProviderFailure } from './provider-status.mjs';
+import { geminiJson } from './gemini-client.mjs';
 import { redact } from './engine.mjs';
 
 export const languages = ['te-IN', 'hi-IN', 'en-IN'];
 export const routes = ['electricity', 'pension', 'outage', 'unsupported', 'unclear'];
-export const intents = ['update', 'question', 'clarify', 'acknowledge', 'draft_request'];
+export const intents = ['update', 'question', 'clarify', 'acknowledge', 'draft_request', 'language_change'];
 export const topics = ['difference', 'cause', 'next_steps', 'status', 'documents', 'summary', 'official_rule', 'billing_breakdown', 'meter_discrepancy', 'complaint_route', 'escalation', 'tariff', 'fees', 'timeline', 'compensation', 'eligibility', 'payment_amount', 'other'];
 const tones = ['neutral', 'concern', 'confusion'];
 const fields = [
@@ -40,6 +41,8 @@ const instructions = `Interpret the latest turn for Sahaya Vaani, an Andhra Prad
 Route an unexpectedly high electricity bill to electricity; lack of power or a broken/off meter without a billing issue to outage;
 missed pension to pension. Unrelated topics are unsupported. Interpret Telugu, Hindi, Indian English and natural code-mixing.
 Use the recent dialogue, confirmed facts, and pending question for references and corrections. Return the user's desired reply language.
+For an explicit request to continue in another language, return language_change with the requested language and no updates.
+Do not use language_change for ordinary code-mixing, quoted speech, or questions about languages.
 Only update fields that the citizen explicitly reported, corrected, or said they don't know in the latest turn.
 Preserve all other facts. Never turn a usual monthly amount into the actual previous bill without explicit confirmation. Use usualAmount for that estimate.
 Never extract just the tail of a compound number. Treat a truncated or ambiguous correction as clarify.
@@ -82,43 +85,14 @@ export function validatePlan(plan) {
     ...(jurisdiction ? { jurisdiction } : {}), ...(tones.includes(plan.tone) ? { tone: plan.tone } : {}) };
 }
 
-export function createContextModel({ key, model, fetcher = fetch } = {}) {
+export function createContextModel({ key, model, fallbackModel, fetcher = fetch } = {}) {
   if (!key || !model || !/^[a-zA-Z0-9._-]+$/.test(model)) return null;
-  return async (input, signal) => {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
-    const timeout = AbortSignal.timeout(9000);
-    const deadline = signal ? AbortSignal.any([signal, timeout]) : timeout;
-    const body = JSON.stringify({
-      systemInstruction: { parts: [{ text: instructions }] },
-      contents: [{ role: 'user', parts: [{ text: JSON.stringify({ ...input, text: redact(input.text) }) }] }],
-      generationConfig: {
-        temperature: 0.1, maxOutputTokens: 2048, responseMimeType: 'application/json', responseJsonSchema: schema,
-        ...(/^gemini-2\.5-flash(?:-|$)/.test(model) ? { thinkingConfig: { thinkingBudget: 0 } } : {})
-      }
-    });
-    try {
-      for (let attempt = 0; attempt < 2; attempt++) {
-        const response = await fetcher(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-          body, signal: deadline
-        });
-        if (attempt === 0 && [502, 503, 504].includes(response.status)) {
-          await response.body?.cancel();
-          continue;
-        }
-        if (!response.ok) throw httpFailure(response.status);
-        const data = await response.json();
-        const candidate = data.candidates?.[0];
-        if (candidate?.finishReason && candidate.finishReason !== 'STOP') throw new ModelUnavailable();
-        const output = candidate?.content?.parts?.filter(part => !part.thought).map(part => part.text || '').join('');
-        if (!output || output.length > 9000) throw new ModelUnavailable();
-        return validatePlan(JSON.parse(output));
-      }
-      throw new ModelUnavailable('provider_unavailable');
-    } catch (error) {
-      signal?.throwIfAborted();
-      throw new ModelUnavailable(providerFailure(error, signal).code);
+  return async (input, signal) => validatePlan(await geminiJson(candidate => ({
+    systemInstruction: { parts: [{ text: instructions }] },
+    contents: [{ role: 'user', parts: [{ text: JSON.stringify({ ...input, text: redact(input.text) }) }] }],
+    generationConfig: {
+      temperature: 0.1, maxOutputTokens: 2048, responseMimeType: 'application/json', responseJsonSchema: schema,
+      ...(/^gemini-2\.5-flash(?:-|$)/.test(candidate) ? { thinkingConfig: { thinkingBudget: 0 } } : {})
     }
-  };
+  }), { key, model, fallbackModel, fetcher, signal, timeout: 9000, attemptTimeout: 5700 }));
 }

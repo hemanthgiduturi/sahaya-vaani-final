@@ -7,8 +7,10 @@ export class ProviderFailure extends Error {
 
 export function httpFailure(status) {
   if (status === 401 || status === 403) return new ProviderFailure('provider_auth');
+  if (status === 503) return new ProviderFailure('provider_overloaded');
+  if (status === 408) return new ProviderFailure('timeout');
   if (status === 429) return new ProviderFailure('provider_rate');
-  if (status === 400 || status === 404 || status === 422) return new ProviderFailure('provider_input');
+  if (status === 400 || status === 404 || status === 413 || status === 422) return new ProviderFailure('provider_input');
   return new ProviderFailure();
 }
 

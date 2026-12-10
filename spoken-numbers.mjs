@@ -91,5 +91,16 @@ export function spokenNumbers(input) {
     }
     numbers.push({ value: best, start, end });
   }
-  return { text, numbers };
+  const amounts = [];
+  for (let index = 0; index < numbers.length; index++) {
+    const major = numbers[index];
+    const minor = numbers[index + 1];
+    if (minor && Number.isInteger(major.value) && Number.isInteger(minor.value) && minor.value < 100 &&
+        /^(?:\s*(?:rupees?|రూపాయలు|रुपये|रुपया))(?:\s+(?:and|మరియు|और))?\s+$/u.test(text.slice(major.end, minor.start)) &&
+        /^\s+(?:paise|paisa|పైసలు|पैसे|पैसा)(?![\p{L}\p{M}])/u.test(text.slice(minor.end))) {
+      amounts.push({ start: major.start, end: minor.end, value: (major.value * 100 + minor.value) / 100 });
+      index++;
+    } else amounts.push(major);
+  }
+  return { text, numbers: amounts };
 }
