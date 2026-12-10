@@ -1,4 +1,5 @@
 import { billExtraction, billVisionPrompt, meterExtraction } from './electricity-evidence.mjs';
+import { pensionVisionPrompt } from './pension-evidence.mjs';
 import {converse as pension,gemini,vision as pensionVision} from './adapters.mjs';
 import {createElectricity,electricityConverse} from './electricity.mjs';
 import {redact} from './engine.mjs';
@@ -8,6 +9,14 @@ export async function converse(input,opts={}){const t=String(input.text||'');let
 if(workflow==='electricity'){return electricityConverse({...input,state:input.state||createElectricity()},opts.key||process.env.GEMINI_API_KEY?async(t,k,s)=>{const o=await gemini([{text:'Extract only explicitly reported numeric fields, never infer. Allowed: previousAmount,currentAmount,previousUnits,currentUnits,previousDays,currentDays,previousArrears,currentArrears,previousOtherCharges,currentOtherCharges. Return {patch:{}}. Current question: '+k+'; existing reported values: '+JSON.stringify(s.fields)+'; citizen: '+JSON.stringify(t)}],opts);return o.patch;}:null);}
 const out=await pension(input,opts);out.state.workflow='pension';out.english=out.draft?.english||'Pension case — collecting or confirming information. See structured case fields below.';return out;}
 export async function vision(buffer, mime, opts = {}) {
+  if (opts.workflow === 'pension' && opts.structuredPension) {
+    try {
+      if (!opts.key && !process.env.GEMINI_API_KEY) return { available: false };
+      const raw = await gemini([{ text: pensionVisionPrompt },
+        { inlineData: { mimeType: mime, data: buffer.toString('base64') } }], opts);
+      return { available: true, clear: raw?.clear === true, document: raw };
+    } finally { buffer.fill(0); }
+  }
   if (opts.workflow !== 'electricity') return pensionVision(buffer, mime, opts);
   try {
     if (!opts.key && !process.env.GEMINI_API_KEY) {

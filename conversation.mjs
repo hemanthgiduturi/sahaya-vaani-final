@@ -7,8 +7,10 @@ import { createCase, nextQuestion, recommend, confirmCase, prepareDraft, redact,
 import { assess, billingFields, cleanBill, createElectricity, draftFor, nextBillQuestion,
   parseBillText, updateElectricity, usualBillAmount } from './electricity.mjs';
 import { fallbackParse } from './adapters.mjs';
-import { normalizeSpokenNumbers, reviewBillUpdates } from './numeric-turn.mjs';
+import { checkPaymentReport, normalizeSpokenNumbers, reviewBillUpdates } from './numeric-turn.mjs';
 import { validatePlan } from './context-model.mjs';
+import { acceptPensionDocument, createPensionJourney, fallbackPensionStatus, guidePension, pensionDraft,
+  pensionField, pensionIntake, pensionTopic, pensionView, retrievePension, setPensionFact } from './pension.mjs';
 
 const fromCitizen = 'citizen_reported';
 const fromDocument = 'document_readback_confirmed';
@@ -72,6 +74,7 @@ const outage = /(?:power|electricity).{0,25}(?:off|cut|outage|gone)|power\s+mete
 
 function pendingField(dialogue) {
   if (!dialogue.caseState) return null;
+  if (dialogue.pension) return pensionField(dialogue);
   return dialogue.workflow === 'electricity' ? nextBillQuestion(dialogue.caseState) : nextQuestion(dialogue.caseState);
 }
 
@@ -100,14 +103,21 @@ function fallbackPlan(dialogue, text, language) {
     return { route, language, intent: 'update', topic: 'other', updates: [{ field, value: answers[field][yes ? 0 : 1] }] };
   }
   if (acknowledge.test(text)) return { route, language, intent: 'acknowledge', topic: 'other', updates: [] };
-  const localTopic = route === 'electricity' && /[?]|\b(?:how|why|what|which)\b|ఎలా|ఎందుకు|కావాలా|कैसे|क्यों|क्या/i.test(text) ? electricityTopic(text) : null;
+  const question = /[?]|\b(?:how|why|what|which)\b|ఎలా|ఎందుకు|కావాలా|कैसे|क्यों|क्या/i.test(text);
+  const localTopic = question ? (route === 'electricity' ? electricityTopic(text) :
+    route === 'pension' && dialogue.pension ? pensionTopic(text) : null) : null;
   const topic = localTopic ?? (/why|reason|ఎందుకు|కారణం|क्यों|वजह/i.test(text) ? 'cause' :
     /status|submitted|పంపారా|स्थिति|भेज/i.test(text) ? 'status' :
     /difference|delta|తేడా|अंतर|फ़र्क/i.test(text) ? 'difference' :
     /next step|what (?:do|should) i do|ఏం చేయాలి|क्या करूँ/i.test(text) ? 'next_steps' : 'other');
   let values = {};
   if (field && unknown.test(text)) values[field] = 'unknown';
-  else if (route === 'pension') values = fallbackParse(text, field);
+  else if (route === 'pension') {
+    values = fallbackParse(text, field);
+    const paymentStatus = fallbackPensionStatus(text);
+    if (paymentStatus) values.paymentStatus = paymentStatus;
+    if (no && field === 'notice') values.notice = 'unavailable';
+  }
   else if (route === 'electricity') {
     values = parseBillText(normalizeSpokenNumbers(text), field, state);
     const usual = usualBillAmount(normalizeSpokenNumbers(text));
@@ -198,12 +208,18 @@ function answer(dialogue, topic) {
 
 function draftAllowed(dialogue) {
   if (!dialogue.caseState) return false;
+  if (dialogue.pension) return Boolean(dialogue.pension.paymentStatus) && !pensionView(dialogue).conflict;
   if (dialogue.workflow === 'pension') return nextQuestion(dialogue.caseState) === null;
   const bill = assess(dialogue.caseState);
   return bill.amountDelta !== null && !electricityAnalysis(dialogue.caseState, bill).mismatches.length;
 }
 
 function offer(dialogue) {
+  if (dialogue.pension) {
+    if (!draftAllowed(dialogue)) return pensionIntake(dialogue);
+    dialogue.offeredDraft = dialogue.caseState.revision;
+    return guidePension('next_steps', dialogue).text + ' ' + say(dialogue.language, 'draft');
+  }
   if (dialogue.workflow === 'electricity' &&
       electricityAnalysis(dialogue.caseState, assess(dialogue.caseState)).mismatches.length) {
     return say(dialogue.language, 'conflict');
@@ -220,7 +236,7 @@ function finish(dialogue, text, reply, mode, degraded = false) {
   return { dialogue, reply, mode, degraded };
 }
 
-export async function contextualTurn(input, { text, model, signal, sequence, now = new Date(), g2 } = {}) {
+export async function contextualTurn(input, { text, model, signal, sequence, now = new Date(), g2, g3 } = {}) {
   const dialogue = structuredClone(input);
   text = redact(text).trim().slice(0, 1500);
   const language = detectLanguage(text, dialogue.language);
@@ -244,7 +260,7 @@ export async function contextualTurn(input, { text, model, signal, sequence, now
       const state = dialogue.caseState;
       dialogue.draft = dialogue.workflow === 'electricity'
         ? draftFor({ ...state, confirmedRevision: state.revision }, assess(state))
-        : prepareDraft(confirmCase(state));
+        : dialogue.pension ? pensionDraft(dialogue) : prepareDraft(confirmCase(state));
       if (g2 && dialogue.workflow === 'electricity') {
         dialogue.draft = enrichGrievance(dialogue.draft, state, assess(state));
         const review = pick(language, [
@@ -256,6 +272,10 @@ export async function contextualTurn(input, { text, model, signal, sequence, now
         return finish(dialogue, text, `${say(language, 'draftReady')} ${review}`, 'local');
       }
       dialogue.offeredDraft = null;
+      if (dialogue.pension) {
+        const readback = guidePension('cause', dialogue).text;
+        return finish(dialogue, text, say(language, 'draftReady') + ' ' + readback, 'local');
+      }
       return finish(dialogue, text, `${say(language, 'draftReady')} ${summary(dialogue)}`, 'local');
     }
     return finish(dialogue, text, dialogue.caseState ? offer(dialogue) : say(language, 'needMore'), 'local');
@@ -273,12 +293,16 @@ export async function contextualTurn(input, { text, model, signal, sequence, now
         return { provider: report.provider, evidence: report.status, issues: report.issues, plausible: report.possible,
           knowledge: entries.map(entry => ({ topic: entry.id, status: entry.status,
             ...(entry.guidance?.['en-IN'] ? { text: entry.guidance['en-IN'].slice(0,200) } : {}) })) };
-      })() : undefined;
+      })() : dialogue.pension ? {
+        paymentStatus: dialogue.pension.paymentStatus, paymentPeriod: dialogue.pension.paymentPeriod,
+        hasReviewedNotice: Boolean(dialogue.pension.notice),
+        knowledge: retrievePension([pensionTopic(text)]).map(entry => ({ topic: entry.id, status: entry.status }))
+      } : undefined;
       plan = validatePlan(await model({
         text, language: dialogue.language, workflow: dialogue.workflow, facts: dialogue.caseState?.fields || {},
         usualAmount: dialogue.caseState?.usualAmount ?? null, unknown: dialogue.caseState?.skipped || [],
         pendingField: dialogue.numericPending?.field ?? pendingField(dialogue), hasDraft: Boolean(dialogue.draft),
-        recent: g2 && dialogue.workflow === 'electricity'
+        recent: g2 && dialogue.workflow
           ? dialogue.history.slice(-4).map(turn => ({ citizen: turn.citizen.slice(0,250), assistant: turn.assistant.slice(0,250) }))
           : structuredClone(dialogue.history),
         ...(civic ? { civic } : {})
@@ -315,6 +339,14 @@ export async function contextualTurn(input, { text, model, signal, sequence, now
   }
   dialogue.language = plan.language;
   const reply = (key) => say(dialogue.language, key);
+  if (plan.jurisdiction === 'outside_IN-AP') {
+    dialogue.guidanceSources = [];
+    return finishTurn(pick(dialogue.language, [
+      'ఈ సేవ ఆంధ్రప్రదేశ్ కేసులకు మాత్రమే. మీ సేవ ఉన్న రాష్ట్రంలోని అధికారిక సంప్రదింపును ఉపయోగించండి.',
+      'यह सेवा आंध्र प्रदेश के मामलों के लिए है। अपने राज्य में इस सेवा के आधिकारिक संपर्क से पूछें।',
+      'This service covers Andhra Pradesh. Check the official contact for the state that handles this case.'
+    ]));
+  }
   if (plan.route === 'outage') return finishTurn(reply('outage'));
   if (dialogue.workflow && ['electricity', 'pension'].includes(plan.route) && dialogue.workflow !== plan.route) {
     return finishTurn(reply('clarify'));
@@ -323,9 +355,28 @@ export async function contextualTurn(input, { text, model, signal, sequence, now
   if (opening) {
     dialogue.workflow = plan.route;
     dialogue.caseState = plan.route === 'electricity' ? createElectricity() : createCase();
+    if (g3 && plan.route === 'pension') dialogue.pension = createPensionJourney();
   }
   if (!dialogue.workflow) return finishTurn(reply('needMore'));
   const original = dialogue.caseState;
+  const payment = g2 && dialogue.workflow === 'electricity' ? checkPaymentReport(text) : null;
+  if (payment && !['acknowledge', 'clarify'].includes(plan.intent) && plan.route !== 'unsupported') {
+    if (payment.amount == null) return finishTurn(pick(dialogue.language, [
+      'మీరు చెల్లించిన మొత్తం ఒక్కసారి పూర్తి రూపాయల్లో చెబుతారా?',
+      'आपने कितने रुपये दिए थे? पूरी रकम एक बार बताइए।',
+      'What was the exact amount you paid? Please include rupees.'
+    ]));
+    if (payment.amount !== original.reportedPayment) {
+      dialogue.caseState = { ...original, reportedPayment: payment.amount, revision: original.revision + 1, confirmedRevision: null };
+      dialogue.evidence.reportedPayment = { source: fromCitizen, time: now.toISOString(), sequence, revision: dialogue.caseState.revision };
+      dialogue.draft = null;
+      dialogue.offeredDraft = null;
+      dialogue.demoReview = null;
+    }
+    const result = guideElectricity('payment_review', dialogue.caseState, assess(dialogue.caseState), dialogue.language);
+    dialogue.guidanceSources = result.records;
+    return finishTurn(result.text, true);
+  }
   let corrected = null;
   if (dialogue.workflow === 'electricity' &&
       (!['acknowledge', 'clarify'].includes(plan.intent) || dialogue.numericPending) &&
@@ -355,8 +406,15 @@ export async function contextualTurn(input, { text, model, signal, sequence, now
   if (!['acknowledge', 'clarify'].includes(plan.intent) && !['unsupported', 'outage'].includes(plan.route)) {
     for (const entry of plan.updates) {
       let next;
-      try { next = applyFact(dialogue.workflow, dialogue.caseState, entry); }
-      catch { continue; }
+      if (dialogue.pension && ['paymentStatus', 'paymentPeriod'].includes(entry.field)) {
+        const journey = setPensionFact(dialogue.pension, entry.field, entry.value);
+        if (journey === dialogue.pension) continue;
+        dialogue.pension = journey;
+        next = { ...dialogue.caseState, revision: dialogue.caseState.revision + 1, confirmedRevision: null };
+      } else {
+        try { next = applyFact(dialogue.workflow, dialogue.caseState, entry); }
+        catch { continue; }
+      }
       if (next === dialogue.caseState) continue;
       dialogue.caseState = next;
       dialogue.evidence[entry.field] = { source: fromCitizen, time: now.toISOString(), sequence, revision: next.revision };
@@ -386,6 +444,11 @@ export async function contextualTurn(input, { text, model, signal, sequence, now
     return finishTurn(acknowledgement);
   }
   if (plan.intent === 'question') {
+    if (dialogue.pension) {
+      const result = guidePension(plan.topic, dialogue);
+      dialogue.guidanceSources = result.records;
+      return finishTurn(result.text, true);
+    }
     if (g2 && dialogue.workflow === 'electricity') {
       const baseline = assess(dialogue.caseState);
       if (plan.topic === 'status') return finishTurn(applyDemoIntent(dialogue, 'status',
@@ -400,6 +463,14 @@ export async function contextualTurn(input, { text, model, signal, sequence, now
   }
   if (plan.intent === 'draft_request') return finishTurn(offer(dialogue));
   if (plan.intent === 'clarify' || plan.route === 'unsupported') return finishTurn(reply('clarify'));
+  if (dialogue.pension) {
+    const intake = pensionIntake(dialogue, g3?.vision);
+    if (opening || pendingField(dialogue) || dialogue.draft ||
+        dialogue.caseState.fields.notice === 'available' && !dialogue.pension.notice) {
+      return finishTurn(intake, true);
+    }
+    return finishTurn(offer(dialogue), true);
+  }
   const field = pendingField(dialogue);
   if (corrected && dialogue.caseState !== original && /^(?:previous|current)Amount$/.test(corrected)) {
     const bills = dialogue.caseState.bills;
@@ -452,6 +523,13 @@ function reviewElectricityCase(dialogue) {
 
 export function documentFollowUp(dialogue) {
   const { language, workflow, caseState } = dialogue;
+  if (dialogue.pension) {
+    const result = guidePension('next_steps', dialogue);
+    dialogue.guidanceSources = result.records;
+    if (!draftAllowed(dialogue)) return result.text;
+    dialogue.offeredDraft = caseState.revision;
+    return result.text + ' ' + say(language, 'draft');
+  }
   if (workflow !== 'electricity') return pick(language, [
     'పత్రం వివరాలు జోడించాను.', 'दस्तावेज़ की जानकारी जोड़ दी है।', 'I’ve added the document details you confirmed.'
   ]);
@@ -488,6 +566,10 @@ export function acceptDocument(input, document, slot, now = new Date()) {
     dialogue.caseState = { ...state, bills: { ...state.bills, [slot]: cleanBill(document.bill) },
       revision: state.revision + 1, confirmedRevision: null };
     evidenceName = `bill_${slot}`;
+  } else if (dialogue.pension) {
+    dialogue.pension = acceptPensionDocument(dialogue.pension, document);
+    dialogue.caseState = { ...state, revision: state.revision + 1, confirmedRevision: null };
+    evidenceName = 'pension_' + document.type;
   } else if (document.type === 'official_notice') {
     const noticeInstruction = ['contact_office', 'request_clarification', 'none', 'unknown'].includes(document.instruction)
       ? document.instruction : 'unknown';
@@ -513,12 +595,16 @@ export function acceptDocument(input, document, slot, now = new Date()) {
 export function dialogueView(dialogue) {
   const { workflow, caseState, language, evidence, draft } = dialogue;
   const assessment = workflow === 'electricity' ? assess(caseState) : null;
+  const pension = pensionView(dialogue);
   return {
     workflow, language, evidence, draft, facts: caseState?.fields || {}, revision: caseState?.revision ?? 0,
     assessment, analysis: assessment ? electricityAnalysis(caseState, assessment) : null,
     billEvidence: assessment ? caseState.bills : null, meterEvidence: assessment ? caseState.meter ?? null : null,
-    reportedProvider: caseState?.reportedProvider ?? null, demoReceipt: dialogue.demoReceipt ?? null,
+    reportedProvider: caseState?.reportedProvider ?? null, reportedPayment: caseState?.reportedPayment ?? null,
+    demoReceipt: dialogue.demoReceipt ?? null,
     demoReview: Boolean(dialogue.demoReview), guidanceSources: dialogue.guidanceSources || [],
-    route: workflow === 'pension' ? recommend(caseState).route : null
+    pension,
+    route: pension ? (pension.visit ? 'visit_requested_by_notice' : 'remote_status_first')
+      : workflow === 'pension' ? recommend(caseState).route : null
   };
 }

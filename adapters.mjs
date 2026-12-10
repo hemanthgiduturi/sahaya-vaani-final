@@ -8,7 +8,10 @@ export function fallbackParse(text,field){let t=redact(text).toLowerCase(), p={}
  const matches=[...t.matchAll(/(\d{1,3})\s*(?:నెల|months?|nelal)/g)];const m=matches.at(-1)||(field==='missedMonths'?t.match(/^\s*(\d{1,3})\s*$/):null);const words=[[/పన్నెండు|twelve/,12],[/మూడు|three|moodu/,3],[/రెండు|two|rendu/,2],[/ఒక|ఈ నెల|one|this month|okka/,1]];
  if(m&&+m[1]>0)p.missedMonths=+m[1]>12?'over_12':+m[1];else if(field==='missedMonths'||/నెల|month/.test(t)){let w=words.find(([r])=>r.test(t));if(w)p.missedMonths=w[1];}
  if(/(?:పోయిన|గత|last)\s*(?:నెల|month).*?(?:రాలేదు|not received|didn't)/.test(t))p.previousPayment='not_received';else if(/(?:పోయిన|గత|last)\s*(?:నెల|month).*?(?:వచ్చింది|received|credited)/.test(t))p.previousPayment='received';
- if(/నోటీసు|notice|పేపర్/.test(t)){if(/లేదు|not|no notice/.test(t))p.notice='unavailable';else if(/ఇచ్చారు|ఉంది|available|received/.test(t))p.notice='available';}
+ if(/నోటీసు|notice|పేపర్|नोटिस/.test(t)){
+  if(/(?:నోటీసు|పేపర్)[^.?!]{0,20}(?:లేదు|రాలేదు)|\bno notice\b|\b(?:not|didn't|never)\s+(?:get|receive|received)\b[^.?!]*\bnotice\b|नोटिस[^.?!।]{0,15}नहीं/.test(t))p.notice='unavailable';
+  else if(/(?:నోటీసు|పేపర్)[^.?!]{0,20}(?:ఇచ్చారు|ఉంది|వచ్చింది)|\b(?:available|received|got|have)\b[^.?!]*\bnotice\b|नोटिस[^.?!।]{0,15}(?:मिला|आया)/.test(t))p.notice='available';
+ }
  if(field==='previousPayment'&&!p.previousPayment){if(/రాలేదు|లేదు|not received|^no$/.test(t))p.previousPayment='not_received';else if(/వచ్చింది|received|^yes$/.test(t))p.previousPayment='received';}
  if(field==='notice'&&!p.notice){if(/లేదు|^no$/.test(t))p.notice='unavailable';else if(/ఉంది|ఇచ్చారు|^yes$/.test(t))p.notice='available';}
  if(field==='noticeInstruction'){if(/వెళ్ల|రమ్మ|office|visit|bank|బ్యాంక్/.test(t))p.noticeInstruction='contact_office';else if(/వివరాలు|clarif/.test(t))p.noticeInstruction='request_clarification';else if(/లేదు|none/.test(t))p.noticeInstruction='none';}

@@ -19,10 +19,13 @@ function teluguNumber(amount) {
 function currency(raw, language) {
   const value = raw.replaceAll(',','');
   const number = Number(value);
-  if (language !== 'te-IN' || !Number.isInteger(number) || number < 0 || number > 1000000) {
+  if (language !== 'te-IN' || number < 0 || number > 1000000) {
     return `${value} ${language === 'hi-IN' ? 'रुपये' : language === 'te-IN' ? 'రూపాయలు' : 'rupees'}`;
   }
-  return teluguNumber(number) + ' రూపాయలు';
+  const paise = Math.round(number * 100);
+  const rupees = Math.floor(paise / 100);
+  const fraction = paise % 100;
+  return teluguNumber(rupees) + ' రూపాయలు' + (fraction ? ' ' + teluguNumber(fraction) + ' పైసలు' : '');
 }
 
 export function formatForSpeech(text, language) {

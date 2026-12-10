@@ -37,7 +37,8 @@ export function electricityAnalysis(state, baseline) {
   const evidence = compareEvidence(state, baseline);
   const tariff = Object.fromEntries(Object.entries(state.bills).map(([slot, bill]) => [slot, referenceEnergyCharge(bill)]));
   const printedPaymentCredit = state.bills.current?.paymentCredited ?? null;
-  return { ...evidence, tariff, printedPaymentCredit, knowledgeVersion: knowledgeBase.version };
+  return { ...evidence, tariff, reportedPayment: state.reportedPayment ?? null, printedPaymentCredit,
+    paymentPostedOn: state.bills.current?.paymentPostedOn ?? null, knowledgeVersion: knowledgeBase.version };
 }
 
 function guidance(topic, analysis, language) {
@@ -47,6 +48,17 @@ function guidance(topic, analysis, language) {
   const provider = analysis.provider ?? pick(language, 'బిల్లుపై ఉన్న విద్యుత్ సంస్థ', 'बिल पर लिखी बिजली कंपनी', 'the provider on your bill');
   let text;
   switch (topic) {
+    case 'payment_review': {
+      const { reportedPayment: paid, printedPaymentCredit: credit } = analysis;
+      text = credit == null ? pick(language,
+        `మీరు ${paid} రూపాయలు చెల్లించానన్నారు. అది జమైందో బిల్లు చూసి చెప్పలేను. రసీదు దగ్గర పెట్టుకుని సంస్థను అడగండి.`,
+        `आपने ${paid} रुपये दिए बताए। बिल से जमा की पुष्टि नहीं हो रही। रसीद लेकर कंपनी से पूछें।`,
+        `You reported paying ₹${paid}. This bill does not confirm the credit. Keep the receipt and ask the provider to trace it.`) : pick(language,
+        `మీరు ${paid} రూపాయలు చెల్లించానన్నారు. బిల్లులో ${credit} రూపాయల జమ ఉంది. అదే చెల్లింపో రసీదు తేదీతో సరిచూడండి.`,
+        `आपने ${paid} रुपये दिए बताए। बिल में ${credit} रुपये जमा हैं। रसीद की तारीख से जाँचें कि यह वही भुगतान है।`,
+        `You reported paying ₹${paid}. The bill shows a ₹${credit} credit. Check the receipt and posting dates to see whether they refer to the same payment.`);
+      break;
+    }
     case 'next_steps':
       if (analysis.mismatches.length) {
         text = pick(language, 'ముందు బిల్లులో ఉన్న మొత్తం, సంస్థ పేరు మీరు చెప్పిన వివరాలతో సరిచూద్దాం.',
@@ -219,13 +231,15 @@ export function enrichGrievance(draft, state, baseline) {
   const requestEn = guideElectricity('cause', state, baseline, 'en-IN').text;
   const requestTe = guideElectricity('cause', state, baseline, 'te-IN').text;
   const rows = [];
+  if (analysis.reportedPayment != null) rows.push('Payment reported by citizen · ₹' + analysis.reportedPayment);
   for (const [slot, bill] of Object.entries(state.bills)) {
     const heading = slot === 'previous' ? 'Previous bill' : 'Current bill';
     const accounting = [
       bill.periodStart && bill.periodEnd ? `${bill.periodStart} to ${bill.periodEnd}` : null,
       bill.readingStart != null && bill.readingEnd != null ? `meter ${bill.readingStart} → ${bill.readingEnd}` : null,
       bill.energyCharge != null ? `energy charge ₹${bill.energyCharge}` : null,
-      bill.fixedCharge != null ? `fixed charge ₹${bill.fixedCharge}` : null
+      bill.fixedCharge != null ? `fixed charge ₹${bill.fixedCharge}` : null,
+      bill.paymentCredited != null ? `printed payment credit ₹${bill.paymentCredited}` : null
     ];
     rows.push([heading + ' · confirmed bill readback', ...accounting.filter(Boolean)].join(' · '));
   }

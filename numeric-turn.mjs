@@ -17,6 +17,15 @@ const kinds = [
   ['OtherCharges', /\b(?:other charges?|charges?)\b|ఛార్జీ|शुल्क/u]
 ];
 const sameAmount = /^(?:same amount|అదే మొత్తం|वही रकम)[.!?।\s]*$/iu;
+const paymentReport = /\b(?:i|we) (?:already )?paid\b|(?:నేను|మేము).{0,65}(?:చెల్లించాను|చెల్లించాం|కట్టాను|కట్టాం)|(?:मैंने|हमने).{0,65}(?:भरे|भरा|भुगतान किया|दिए)/u;
+
+export function checkPaymentReport(input) {
+  const { text, numbers } = spokenNumbers(input);
+  if (!paymentReport.test(text) || /\b(?:not|never)\b|చెల్లించలేదు|కట్టలేదు|नहीं/u.test(text) ||
+      hypothetical.test(text) || !numbers.length) return null;
+  const ambiguous = alternatives.test(text) || numbers.length !== 1 || !money.test(text);
+  return { amount: ambiguous ? null : numbers[0].value };
+}
 
 export function normalizeSpokenNumbers(input) {
   const { text, numbers } = spokenNumbers(input);

@@ -21,7 +21,7 @@ async function host(t, options) {
 
 test('Express key-free flow owns its case and permits only separately approved local retention', async t => {
   const request = await host(t, { env: {} });
-  assert.deepEqual((await request('config')).data, { contextual: false, sarvam: false, vision: false, release: 'RC8' });
+  assert.deepEqual((await request('config')).data, { contextual: false, sarvam: false, vision: false, release: 'RC9' });
   assert.equal((await request('converse', { text: 'electricity bill' })).status, 401);
   const session = await request('session', { cloud: false });
   assert.equal(session.cache, 'no-store');
@@ -150,4 +150,58 @@ test('audition requires cloud consent and synthesizes a fixed synthetic Telugu p
   const result = await request('tts/audition', choice, { id });
   assert.equal(result.status, 200);
   assert.equal(result.data.stage.state, 'ok');
+});
+
+test('RC9 pension upload, document review and local resume keep separate consent boundaries', async t => {
+  let imageAttempts = 0;
+  const request = await host(t, {
+    env: { GEMINI_API_KEY: 'fixture', GEMINI_MODEL: 'fixture' }, model: null,
+    documentVision: async (_, mime, options) => {
+      assert.equal(mime, 'image/png');
+      assert.equal(options.structuredPension, true);
+      imageAttempts++;
+      if (imageAttempts === 1) throw Error('provider fixture outage');
+      if (imageAttempts === 2) return { available: true, clear: false };
+      return { available: true, clear: true, document: {
+        type: 'pension_notice', subjectName: 'Lakshmi Demo', synthetic: true, reason: 'identity_verification',
+        action: 'present_documents', office: 'secretariat', required: ['identity_record']
+      } };
+    }
+  });
+  const { data: { id } } = await request('session', { cloud: true });
+  const active = await request('converse', { version: 0, sequence: 1, text: 'My pension stopped. I received a notice.' }, { id });
+  assert.equal(active.data.pension.paymentStatus, 'missing');
+  const photo = new FormData();
+  photo.append('file', new Blob([Uint8Array.of(137,80,78,71,13,10,26,10,0)], { type: 'image/png' }), 'upload.png');
+  const upload = (version, sequence, consent) => request('vision', photo, { id, headers: {
+    'X-Sahaya-Version': String(version), 'X-Sahaya-Sequence': String(sequence), ...(consent ? { 'X-Sahaya-Consent': 'photo' } : {})
+  } });
+  assert.equal((await upload(1, 2, false)).status, 403);
+  assert.equal(imageAttempts, 0);
+  assert.equal((await upload(1, 2, true)).status, 502);
+  const blur = await upload(1, 3, true);
+  assert.equal(blur.data.pension.readiness, 'UNCLEAR');
+  assert.equal(blur.data.proposal, undefined);
+  const read = await upload(2, 4, true);
+  assert.match(read.data.reply, /identity verification/i);
+  assert.equal(read.data.pension.reason, 'UNKNOWN');
+  assert.equal(read.data.proposal.subject, undefined);
+  const accepted = await request('document/approve', { version: 3, sequence: 5, approval: read.data.approval }, { id });
+  assert.equal(accepted.data.pension.reason, 'identity_verification');
+  assert.equal(accepted.data.pension.readiness, 'MISSING');
+  const save = await request('save/request', { version: 4, sequence: 6 }, { id });
+  const saved = await request('save/approve', { version: 5, sequence: 7, approval: save.data.approval }, { id });
+  const capsule = saved.data.saved.capsule;
+  assert.ok(capsule);
+  assert.doesNotMatch(JSON.stringify(saved.data.saved), /Lakshmi|subjectName|history/);
+  assert.equal((await request('pension/resume/request', { version: 6, sequence: 8, capsule }, { id })).status, 409);
+  const { data: { id: second } } = await request('session', { cloud: false });
+  const pending = await request('pension/resume/request', { version: 0, sequence: 1, capsule }, { id: second });
+  assert.equal(pending.data.workflow, null);
+  const blocked = await request('pension/resume/approve', { version: 1, sequence: 2, approval: 'yes' }, { id: second });
+  assert.equal(blocked.status, 409);
+  const restored = await request('pension/resume/approve', { version: 1, sequence: 2, approval: pending.data.approval }, { id: second });
+  assert.equal(restored.data.pension.reason, 'identity_verification');
+  assert.equal(restored.data.pension.paymentStatus, 'missing');
+  assert.equal(restored.data.draft, null);
 });

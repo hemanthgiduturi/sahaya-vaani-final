@@ -73,6 +73,7 @@ function render() {
   $('save').disabled = !view.workflow;
   $('restore').disabled = !readSaved();
   $('restore').textContent = savedView ? 'Back to active case' : 'View saved copy';
+  $('resumeSavedPension').hidden = !readSaved()?.capsule || Boolean(view.workflow);
   renderDemo();
   renderSources();
 }
@@ -83,7 +84,7 @@ const caseLabels = {
   previousArrears: 'Previous arrears', currentArrears: 'Current arrears', previousOtherCharges: 'Previous other charges',
   currentOtherCharges: 'Current other charges', pensionType: 'Pension type', missedMonths: 'Months missed',
   previousPayment: 'Previous payment', notice: 'Notice', noticeInstruction: 'Notice instruction',
-  instructionOffice: 'Office named on notice', preference: 'Preferred next step', documentSummary: 'Notice details'
+  instructionOffice: 'Office · citizen report', preference: 'Preferred next step', documentSummary: 'Notice details'
 };
 
 function renderCase() {
@@ -116,6 +117,9 @@ function renderCase() {
       delta < 0 ? '₹' + -delta + ' less' : '₹' + delta);
   }
   row('Provider', snapshot.analysis?.provider);
+  if (snapshot.reportedPayment != null) row('Payment · citizen report', '₹' + snapshot.reportedPayment);
+  if (snapshot.analysis?.printedPaymentCredit != null) row('Payment credit · current bill',
+    '₹' + snapshot.analysis.printedPaymentCredit + (snapshot.analysis.paymentPostedOn ? ' · ' + snapshot.analysis.paymentPostedOn : ''));
   if (snapshot.analysis?.mismatches.includes('provider')) row('Provider · your report', snapshot.reportedProvider);
   for (const [slot, bill] of Object.entries(snapshot.billEvidence || {})) {
     const label = slot === 'previous' ? 'Previous photo' : 'Current photo';
@@ -128,6 +132,32 @@ function renderCase() {
   if (snapshot.analysis?.mismatches.length) {
     const labels = { provider: 'Provider names', billing_period: 'Bill dates or photo order' };
     row('Resolve before review', snapshot.analysis.mismatches.map(key => caseLabels[key] || labels[key] || key).join(', '));
+  }
+  if (snapshot.meterEvidence) {
+    row('Meter photo · display', snapshot.meterEvidence.read);
+    row('Meter photo · date', snapshot.meterEvidence.at);
+    const meterFinding = { possible_discrepancy: 'Possible discrepancy', needs_verification: 'Verify the meter and reading details',
+      comparable: 'Comparable readings' };
+    row('Meter comparison', meterFinding[snapshot.analysis?.meterComparison]);
+  }
+  const energyReference = snapshot.analysis?.tariff?.current;
+  if (energyReference && !snapshot.analysis.mismatches.length && !snapshot.analysis.issues.includes('check_period')) {
+    row('Current energy-only tariff reference · source review pending', '₹' + energyReference.rupees.toFixed(2));
+  }
+  if (snapshot.pension) {
+    const pension = snapshot.pension;
+    const stateNames = { READY: 'Ready', MISSING: 'Missing', UNCLEAR: 'Unclear', NEEDS_VERIFICATION: 'Needs verification' };
+    row('Payment · citizen report', pension.paymentStatus);
+    row('Payment month · citizen report', pension.paymentPeriod);
+    row('Payment month · reviewed notice', pension.noticePeriod);
+    row('Reason · reviewed notice', pension.reason === 'UNKNOWN' ? 'Unknown' : pension.reason);
+    row('Office · reviewed notice', pension.office);
+    row('Role · reviewed notice', pension.role);
+    if (pension.synthetic) row('Evidence', 'Synthetic demo notice');
+    for (const check of pension.checks) row(check.type, stateNames[check.state]);
+    row('Paperwork readiness', stateNames[pension.readiness]);
+    if (pension.conflict) row('Evidence conflict', 'Check your reported period, notice availability or office against the reviewed notice.');
+    if (pension.unclear) row('Recent photo', 'Could not read the document. Try again in good light.');
   }
   if (snapshot.route && snapshot.route !== 'collect_information') row('Next step', snapshot.route);
   $('fields').replaceChildren(...nodes);
@@ -149,14 +179,19 @@ function renderSources() {
   const links = (savedView || view).guidanceSources || [];
   $('guidanceSources').replaceChildren(...links.map(source => {
     const item = document.createElement('li');
-    if (source.status === 'verified' && source.sourceUrl?.startsWith('https://')) {
+    if (['verified', 'primary_verified'].includes(source.status) && source.sourceUrl?.startsWith('https://')) {
       const link = document.createElement('a');
       link.href = source.sourceUrl;
       link.rel = 'noreferrer';
       link.target = '_blank';
       link.textContent = source.applicability;
       item.append(link, ' · verified ' + source.retrievalDate);
-    } else item.textContent = 'Source verification pending · ' + source.limitation;
+    } else item.textContent = ({
+      conflicting: 'Conflicting sources',
+      secondary_supported: 'Research reference',
+      superseded: 'Historical reference'
+    })[source.status] + ' · ' + source.limitation;
+    if (source.status === 'unverified') item.textContent = 'Source verification pending · ' + source.limitation;
     return item;
   }));
 }
@@ -576,7 +611,7 @@ function offerPhoto() {
     return;
   }
   requestApproval('upload', 'పత్రం పంపాలా? · Send a photo for analysis?',
-    'With your approval, the next photo will be sent to Gemini. Place the bill flat in good light, include all corners, and use a synthetic document.',
+    'With your approval, the next photo will be sent to Gemini. Place the page flat in good light, include all corners, and use a synthetic document.',
     { resumeVoice });
 }
 $('camera').onclick = offerPhoto;
@@ -606,7 +641,10 @@ function uploadPhoto(event) {
       if (pendingSequence === next) pendingSequence = null;
     }
     if (result.approval) requestApproval('document', 'Review the extracted details',
-      result.proposal.summary || Object.entries(result.proposal.bill || result.proposal.meter || {}).map(([key,value]) => `${key}: ${value}`).join(' · '),
+      result.proposal.bill || result.proposal.meter
+        ? Object.entries(result.proposal.bill || result.proposal.meter).filter(([, value]) => value != null)
+          .map(([key,value]) => `${key}: ${value}`).join(' · ')
+        : result.proposal.summary || result.reply,
       { token: result.approval, slot: !!result.proposal.bill, resumeVoice: selection.resumeVoice });
     if (result.reply) lastReply = result;
     await speak(result.reply, signal, { version: result.version, lang: result.language });
@@ -633,7 +671,7 @@ $('save').onclick = () => {
   run(async signal => {
     const result = await mutate('save/request', {}, signal);
     requestApproval('save', 'ఈ పరికరంలో భద్రపరచాలా? · Save a copy on this device?',
-      'This stores case facts, evidence and any draft in this browser. It does not store audio, photos or the conversation transcript.',
+    'This stores a case summary in this browser. A pension case also includes an encrypted resume copy. Audio, photos and the conversation transcript are excluded.',
       { token: result.approval });
   });
 };
@@ -656,6 +694,12 @@ $('approve').onclick = () => {
       localStorage.setItem(savedKey, JSON.stringify(result.saved));
       render();
       await speak(message('saved'), signal, { cue: true });
+    } else if (selected.kind === 'resume-pension') {
+      const result = await mutate('pension/resume/approve', { approval: selected.token }, signal);
+      savedView = null;
+      render();
+      lastReply = result;
+      await speak(result.reply, signal, { version: result.version, lang: result.language, cue: true });
     }
   });
 };
@@ -708,6 +752,23 @@ function readSaved() {
 }
 
 $('restore').onclick = () => { savedView = savedView ? null : readSaved(); render(); };
+$('resumeSavedPension').onclick = () => {
+  if (!session) return open($('consent'));
+  const capsule = readSaved()?.capsule;
+  if (!capsule || view.workflow) return;
+  stopWork();
+  run(async signal => {
+    try {
+      const result = await mutate('pension/resume/request', { capsule }, signal);
+      requestApproval('resume-pension', 'Resume the saved pension case?',
+        'Bring the approved facts and document checks into this session. Drafts and earlier approvals stay inactive.',
+        { token: result.approval });
+    } catch (error) {
+      if (signal.aborted) throw error;
+      $('reply').textContent = error.status === 400 ? 'This saved copy cannot be opened by this installation.' : 'Could not resume this case. Try again.';
+    }
+  });
+};
 async function closeSession() {
   const id = session;
   stopWork();

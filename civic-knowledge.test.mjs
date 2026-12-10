@@ -38,3 +38,41 @@ test('a smaller display is only a possible discrepancy when dates, register and 
   assert.equal(compareMeter(meter, { ...bill, meterChanged: true }), 'needs_verification');
   assert.equal(compareMeter({ ...meter, register: 'other' }, bill), 'needs_verification');
 });
+
+test('Telugu speech keeps rupees and paise intact in the energy reference', async () => {
+  const { formatForSpeech } = await import('./voice-text.mjs');
+  assert.equal(formatForSpeech('₹349.50', 'te-IN'), 'మూడు వందల నలభై తొమ్మిది రూపాయలు యాభై పైసలు');
+  assert.equal(formatForSpeech('₹1,804.00', 'te-IN'), 'వెయ్యి ఎనిమిది వందల నాలుగు రూపాయలు');
+});
+
+test('a reported payment is compared to a printed credit without changing bill amounts or equating transactions', async () => {
+  const { createDialogue, contextualTurn, acceptDocument } = await import('./conversation.mjs');
+  const g2 = {};
+  let { dialogue } = await contextualTurn(createDialogue(), { text: 'My electricity bill. Last month 400. This month 1800.', g2 });
+  dialogue = acceptDocument(dialogue, { type: 'electricity_bill', bill: { amount: 1800, paymentCredited: 250 } }, 'current');
+  const compared = await contextualTurn(dialogue, { text: 'I paid four hundred rupees.', g2 });
+  assert.equal(compared.dialogue.caseState.reportedPayment, 400);
+  assert.equal(compared.dialogue.caseState.fields.currentAmount, 1800);
+  assert.equal(compared.dialogue.evidence.reportedPayment.source, 'citizen_reported');
+  assert.match(compared.reply, /reported paying ₹400.*₹250 credit.*same payment/);
+  const ambiguous = await contextualTurn(compared.dialogue, { text: 'I paid either 200 or 300 rupees.', g2 });
+  assert.equal(ambiguous.dialogue.caseState.reportedPayment, 400);
+  assert.match(ambiguous.reply, /exact amount/);
+  for (const text of ['నేను నాలుగు వందల రూపాయలు కట్టాను.', 'मैंने चार सौ रुपये दिए।']) {
+    const report = await contextualTurn(compared.dialogue, { text, g2 });
+    assert.equal(report.dialogue.caseState.reportedPayment, 400);
+  }
+});
+
+test('an explicit question about another state does not apply AP guidance or change the current case', async () => {
+  const { createDialogue, contextualTurn } = await import('./conversation.mjs');
+  const g3 = { vision: true };
+  const started = await contextualTurn(createDialogue(), { text: 'My pension stopped.', g3 });
+  const other = await contextualTurn(started.dialogue, { g3, text: 'What about a pension case in Telangana?', model: async () => ({
+    language: 'en-IN', route: 'pension', intent: 'question', topic: 'eligibility', jurisdiction: 'outside_IN-AP', updates: []
+  }) });
+  assert.match(other.reply, /covers Andhra Pradesh/);
+  assert.deepEqual(other.dialogue.caseState, started.dialogue.caseState);
+  assert.equal(other.dialogue.pension.paymentStatus, 'missing');
+  assert.deepEqual(other.dialogue.guidanceSources, []);
+});

@@ -1,4 +1,8 @@
 import { createDemoStore } from './demo-store.mjs';
+import { randomBytes } from 'node:crypto';
+import { pensionExtraction, publicPensionDocument } from './pension-evidence.mjs';
+import { openPension, pensionKey, sealPension } from './pension-snapshot.mjs';
+import { guidePension, pensionReadback } from './pension.mjs';
 import { billExtraction, meterExtraction } from './electricity-evidence.mjs';
 import { evidenceReadback } from './electricity-guide.mjs';
 import { formatForSpeech } from './voice-text.mjs';
@@ -45,11 +49,12 @@ function capturedSignal(response) {
 
 export function createApp({
   env = process.env, model = createContextModel({ key: env.GEMINI_API_KEY, model: env.GEMINI_MODEL }),
-  speechToText = stt, textToSpeech = tts, documentVision = vision, sessions = createSessions(), demoStore = createDemoStore()
+  speechToText = stt, textToSpeech = tts, documentVision = vision, sessions = createSessions(), demoStore = createDemoStore(),
+  resumeKey = randomBytes(32)
 } = {}) {
   const app = express();
   const gemini = env.GEMINI_API_KEY && env.GEMINI_MODEL ? { key: env.GEMINI_API_KEY, model: env.GEMINI_MODEL } : keyFree;
-  const configuration = { contextual: !!model, sarvam: !!env.SARVAM_API_KEY, vision: !!gemini.key, release: 'RC8' };
+  const configuration = { contextual: !!model, sarvam: !!env.SARVAM_API_KEY, vision: !!gemini.key, release: 'RC9' };
   let activeUploads = 0;
   let activeProviderCalls = 0;
 
@@ -152,7 +157,8 @@ export function createApp({
       contextualTurn(dialogue, {
         text: req.body.text, signal, sequence: req.body.sequence,
         model: req.session.cloud && model ? boundedProvider(model) : null,
-        g2: { store: demoStore, sessionId: req.session.id, vision: configuration.vision }
+        g2: { store: demoStore, sessionId: req.session.id, vision: configuration.vision },
+        g3: { vision: configuration.vision }
       }));
     res.json(result);
   });
@@ -207,7 +213,7 @@ export function createApp({
       version: Number(req.get('X-Sahaya-Version')), sequence: Number(req.get('X-Sahaya-Sequence')), signal: capturedSignal(res)
     }, async (dialogue, signal) => {
       const extracted = await boundedProvider(documentVision)(req.file.buffer, req.file.mimetype,
-        { ...gemini, signal, timeout: 15000, workflow: dialogue.workflow });
+        { ...gemini, signal, timeout: 15000, workflow: dialogue.workflow, structuredPension: Boolean(dialogue.pension) });
       let proposal = extracted.clear && extracted.document ? extracted.document : null;
       let reply = extracted.reply;
       let language = 'te-IN';
@@ -223,6 +229,24 @@ export function createApp({
           'hi-IN': 'बिल साफ़ नहीं दिखा। अच्छी रोशनी में पूरा पन्ना फिर से दिखाएँ।',
           'en-IN': 'I couldn’t read the bill clearly. Try the full page again in good light.'
         })[language];
+      }
+      if (dialogue.pension) {
+        language = dialogue.language;
+        const document = proposal ? pensionExtraction({ ...proposal, clear: true }, resumeKey) : null;
+        if (document) return { available: true, language, reply: pensionReadback(document, language),
+          proposal: publicPensionDocument(document), pending: { kind: 'document', document } };
+        if (extracted.available && !dialogue.pension.unclear) {
+          dialogue.pension.unclear = true;
+          dialogue.caseState.revision++;
+          dialogue.caseState.confirmedRevision = null;
+          dialogue.draft = null;
+          dialogue.offeredDraft = null;
+        }
+        return { dialogue, available: extracted.available, language, reply: ({
+          'te-IN': extracted.available ? 'పత్రం స్పష్టంగా కనిపించలేదు. వెలుతురులో పేజీ మొత్తం చూపించండి.' : 'పత్రం చదివే సేవ ఇప్పుడు అందుబాటులో లేదు.',
+          'hi-IN': extracted.available ? 'कागज़ साफ़ नहीं दिखा। रोशनी में पूरा पन्ना फिर दिखाएँ।' : 'दस्तावेज़ पढ़ने की सेवा अभी उपलब्ध नहीं है।',
+          'en-IN': extracted.available ? 'I couldn’t read that document. Try the full page again in good light.' : 'Document reading is unavailable right now.'
+        })[language] };
       }
       return { available: extracted.available, reply, language,
         ...(proposal ? { proposal, pending: { kind: 'document', document: proposal } } : {}) };
@@ -256,7 +280,29 @@ export function createApp({
   app.post('/api/save/approve', async (req, res) => {
     sessions.approve(req.session, req.body ?? {}, 'save');
     const result = await sessions.run(req.session, metadata(req, res), () => ({}));
-    res.json({ ...result, saved: result });
+    const capsule = sealPension(req.session.dialogue, resumeKey);
+    res.json({ ...result, saved: capsule ? { ...result, capsule } : result });
+  });
+
+  app.post('/api/pension/resume/request', async (req, res) => {
+    if (req.session.dialogue.workflow) deny(409, 'active_case');
+    let saved;
+    try { saved = openPension(req.body?.capsule, resumeKey); }
+    catch { deny(400, 'invalid_saved_case'); }
+    const result = await sessions.run(req.session, metadata(req, res), () => ({ pending: { kind: 'resume', saved } }));
+    res.json(result);
+  });
+  app.post('/api/pension/resume/approve', async (req, res) => {
+    const { saved } = sessions.approve(req.session, req.body ?? {}, 'resume');
+    if (req.session.dialogue.workflow) deny(409, 'active_case');
+    const result = await sessions.run(req.session, metadata(req, res), dialogue => {
+      const updated = { ...dialogue, workflow: 'pension', language: saved.language, caseState: saved.caseState,
+        pension: saved.pension, evidence: saved.evidence };
+      const guidance = guidePension('next_steps', updated);
+      updated.guidanceSources = guidance.records;
+      return { dialogue: updated, reply: guidance.text, language: updated.language };
+    });
+    res.json(result);
   });
 
   app.post('/api/approval/reject', (req, res) => {
@@ -295,10 +341,12 @@ export function start(env = process.env) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('Invalid port');
   const keyed = !!(env.SARVAM_API_KEY || env.GEMINI_API_KEY);
   if (keyed && !['localhost', '127.0.0.1', '::1'].includes(host)) {
-    throw Error('RC8 keyed testing requires loopback');
+    throw Error('RC9 keyed testing requires loopback');
   }
-  const demoStore = createDemoStore(resolve(env.SAHAYA_DEMO_DIR || './.sahaya-vaani-data'));
-  return createApp({ env, demoStore }).listen(port, host, () => console.log(`Sahaya Vaani RC8 ready on ${host}:${port}`));
+  const dataDirectory = resolve(env.SAHAYA_DEMO_DIR || './.sahaya-vaani-data');
+  const demoStore = createDemoStore(dataDirectory);
+  return createApp({ env, demoStore, resumeKey: pensionKey(dataDirectory) })
+    .listen(port, host, () => console.log(`Sahaya Vaani RC9 ready on ${host}:${port}`));
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) start();

@@ -4,13 +4,13 @@ import { redact } from './engine.mjs';
 export const languages = ['te-IN', 'hi-IN', 'en-IN'];
 export const routes = ['electricity', 'pension', 'outage', 'unsupported', 'unclear'];
 export const intents = ['update', 'question', 'clarify', 'acknowledge', 'draft_request'];
-export const topics = ['difference', 'cause', 'next_steps', 'status', 'documents', 'summary', 'official_rule', 'billing_breakdown', 'meter_discrepancy', 'complaint_route', 'escalation', 'tariff', 'fees', 'timeline', 'compensation', 'other'];
+export const topics = ['difference', 'cause', 'next_steps', 'status', 'documents', 'summary', 'official_rule', 'billing_breakdown', 'meter_discrepancy', 'complaint_route', 'escalation', 'tariff', 'fees', 'timeline', 'compensation', 'eligibility', 'payment_amount', 'other'];
 const tones = ['neutral', 'concern', 'confusion'];
 const fields = [
   'previousAmount', 'currentAmount', 'usualAmount', 'previousUnits', 'currentUnits',
   'previousDays', 'currentDays', 'previousArrears', 'currentArrears', 'previousOtherCharges',
   'currentOtherCharges', 'pensionType', 'missedMonths', 'previousPayment',
-  'notice', 'noticeInstruction', 'instructionOffice', 'preference'
+  'notice', 'noticeInstruction', 'instructionOffice', 'preference', 'paymentStatus', 'paymentPeriod'
 ];
 
 const schema = {
@@ -21,6 +21,7 @@ const schema = {
     route: { type: 'string', enum: routes },
     intent: { type: 'string', enum: intents },
     topic: { type: 'string', enum: topics },
+    jurisdiction: { type: 'string', enum: ['IN-AP', 'outside_IN-AP', 'unclear'] },
     tone: { type: 'string', enum: tones },
     updates: {
       type: 'array',
@@ -45,6 +46,10 @@ Never extract just the tail of a compound number. Treat a truncated or ambiguous
 Use absolute decimal strings for numeric fields (calculate an explicit addition against its named field), whole positive months or over_12, and unknown where the citizen says they don't know.
 For pension enums use old_age/widow/disability/other, received/not_received, available/unavailable,
 contact_office/request_clarification/none, secretariat/bank/other, remote/visit, or unknown as applicable.
+Use paymentStatus missing, delayed, partial or unknown for the user's reported issue. Use paymentPeriod YYYY-MM only if explicitly clear.
+Use eligibility and payment_amount only for a question on those topics. Never reinterpret a printed verification request as official eligibility.
+If the citizen explicitly says the electricity service or pension being discussed is outside Andhra Pradesh, set jurisdiction outside_IN-AP.
+Do not take a passing mention of another state or the citizen's current location as the service jurisdiction.
 For short acknowledgements (yes, okay, సరే, हाँ) choose acknowledge with no updates, unless they answer the specific pending fact question.
 Never infer evidence, approval, pension stoppage reason, bill error, eligibility, rules, official actions, or submission.
 Optionally report tone as concern or confusion only when the speaker expresses it. Use neutral for ordinary turns and acknowledgements.
@@ -72,7 +77,9 @@ export function validatePlan(plan) {
     seen.add(field);
     return { field, value };
   });
-  return { language: plan.language, route: plan.route, intent: plan.intent, topic: plan.topic, updates, ...(tones.includes(plan.tone) ? { tone: plan.tone } : {}) };
+  const jurisdiction = ['IN-AP', 'outside_IN-AP', 'unclear'].includes(plan.jurisdiction) ? plan.jurisdiction : undefined;
+  return { language: plan.language, route: plan.route, intent: plan.intent, topic: plan.topic, updates,
+    ...(jurisdiction ? { jurisdiction } : {}), ...(tones.includes(plan.tone) ? { tone: plan.tone } : {}) };
 }
 
 export function createContextModel({ key, model, fetcher = fetch } = {}) {

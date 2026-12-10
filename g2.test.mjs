@@ -185,7 +185,7 @@ test('automatic Telugu defaults to founder-approved Kavitha and speech formattin
   assert.equal(voiceSettings({}, 'en-IN').speaker, 'simran_en_conversation');
   assert.equal(formatForSpeech('₹1,850', 'te-IN'), 'వెయ్యి ఎనిమిది వందల యాభై రూపాయలు');
   assert.equal(formatForSpeech('₹1,850.75', 'en-IN'), '1850.75 rupees');
-  assert.equal(formatForSpeech('1850.75 రూపాయలు', 'te-IN'), '1850.75 రూపాయలు');
+  assert.equal(formatForSpeech('1850.75 రూపాయలు', 'te-IN'), 'వెయ్యి ఎనిమిది వందల యాభై రూపాయలు డెబ్బై ఐదు పైసలు');
 });
 
 test('confirmed flagship photos invite one explicit draft command, and conflicting sources invalidate the offer', async () => {

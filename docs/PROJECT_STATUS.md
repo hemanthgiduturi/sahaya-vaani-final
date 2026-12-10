@@ -50,3 +50,13 @@ The interrupted run left RC8 committed locally at `c63ac3d`, with the original s
 The flagship fixtures now use APEPDCL. Confirming both usable bills reads the comparison and offers a draft, ready for one explicit preparation command. Conflicts block the draft and show the reported and photo values together. A corrected value can restore the offer. Photo approval is tied to the session, and foreground voice can resume after approval when it was already active. Regulatory deadlines, fees, and compensation amounts remain unverified and disabled.
 
 All 132 Node tests and the Chromium draft, simulated voice, and APEPDCL evidence-to-DEMO flows passed. Official APEPDCL/APERC evidence is pending the research packet. Live Android camera, Gemini extraction, and RC8 handset timing are still open.
+
+## RC8.1 and RC9 | 10 December 2026
+
+RC8 remains recoverable at `e3f181f` and RC7 at `8546720`. RC8.1, `df378e7`, adds effective-date and category checks for the FY 2026–27 domestic energy-only reference, meter photo review, payment credit extraction and a clause-level electricity source register. Its full suite passed 135 tests.
+
+RC9 adds remote-first pension payment guidance, confirmed notice and supporting-record evidence, a scenario-dependent checklist, bilingual application and visit brief, and an encrypted local save with separate resume consent. Electricity adds separate citizen payment reporting and a check against printed credits. The Sarvam–Gemini–Sarvam cascade is unchanged. Telugu currency speech now renders whole rupees and paise. The combined source register records the research and current verification limits.
+
+The combined 146-test run passed with zero failures and skips. All 132 RC8 tests remain, with assertions updated for the RC9 config label, explicit verification status on research records and Telugu decimal currency rendering. Chromium verified assisted text and offline saved viewing, mocked voice timing and audio playback, injected electricity evidence through a persistent DEMO receipt, and injected pension evidence through print and resume. Key-free Compose passed both workflows and a restart check using the Cloud build CA only during dependency installation. The clean synthetic document kit passed an offline readability check.
+
+Direct primary-source retrieval was blocked. Live RC9 Gemini/Sarvam requests, physical camera capture, natural speech, handset latency and provider recovery remain unverified. G1, G2 and G3 are open. Run the [combined Galaxy A15 acceptance](RC9_ANDROID_ACCEPTANCE.md) and use the [knowledge register](RC9_KNOWLEDGE_REGISTER.md) to prioritize source checks.
