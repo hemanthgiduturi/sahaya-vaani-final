@@ -25,7 +25,8 @@ test('knowledge retrieval is scoped to the AP jurisdiction and confirmed provide
   assert.deepEqual(retrieveElectricity({ topics: ['complaint_route'] }), []);
   const records = retrieveElectricity({ provider: 'APCPDCL', topics: ['complaint_route','tariff'] });
   assert.deepEqual(records.map(record => record.id), ['apcpdcl-complaint','aperc-tariff']);
-  assert.ok(records.every(record => record.status === 'unverified' && !record.guidance));
+  assert.deepEqual(records.map(record => record.status), ['unverified', 'secondary_supported']);
+  assert.ok(records.every(record => !record.guidance));
   const fixture = structuredClone(knowledgeBase);
   const source = fixture.sources.find(item => item.id === 'APCPDCL');
   Object.assign(source, { status: 'retrieved', retrievedOn: '2026-12-09' });
@@ -224,6 +225,6 @@ test('regulatory compensation, deadlines and fees stay unverified for APEPDCL', 
     const answer = await contextualTurn(seed.dialogue, { text: question, g2 });
     assert.match(answer.reply, expected);
     assert.doesNotMatch(answer.reply, /₹|[0-9]/);
-    assert.ok(answer.dialogue.guidanceSources.every(source => source.status === 'unverified'));
+    assert.ok(answer.dialogue.guidanceSources.every(source => ['unverified', 'conflicting'].includes(source.status) && !source.guidance));
   }
 });

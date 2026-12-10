@@ -455,6 +455,11 @@ export function documentFollowUp(dialogue) {
   if (workflow !== 'electricity') return pick(language, [
     'పత్రం వివరాలు జోడించాను.', 'दस्तावेज़ की जानकारी जोड़ दी है।', 'I’ve added the document details you confirmed.'
   ]);
+  if (dialogue.lastDocument === 'meter_document') {
+    const result = guideElectricity('meter_discrepancy', caseState, assess(caseState), language);
+    dialogue.guidanceSources = result.records;
+    return result.text;
+  }
   if (caseState.bills.previous && caseState.bills.current) {
     return reviewElectricityCase(dialogue);
   }
@@ -475,7 +480,10 @@ export function acceptDocument(input, document, slot, now = new Date()) {
   const state = dialogue.caseState;
   if (!state) throw Error('Start the case before adding a document');
   let evidenceName;
-  if (dialogue.workflow === 'electricity') {
+  if (dialogue.workflow === 'electricity' && document.type === 'electricity_meter') {
+    dialogue.caseState = { ...state, meter: document.meter, revision: state.revision + 1, confirmedRevision: null };
+    evidenceName = 'meter_document';
+  } else if (dialogue.workflow === 'electricity') {
     if (document.type !== 'electricity_bill' || !['previous', 'current'].includes(slot)) throw Error('Bill period required');
     dialogue.caseState = { ...state, bills: { ...state.bills, [slot]: cleanBill(document.bill) },
       revision: state.revision + 1, confirmedRevision: null };
@@ -493,7 +501,8 @@ export function acceptDocument(input, document, slot, now = new Date()) {
     evidenceName = 'supporting_document';
   }
   dialogue.evidence[evidenceName] = { source: fromDocument, time: now.toISOString(), revision: dialogue.caseState.revision,
-    ...(dialogue.workflow === 'electricity' ? { fields: Object.keys(dialogue.caseState.bills[slot]) } : {}) };
+    ...(document.type === 'electricity_bill' ? { fields: Object.keys(dialogue.caseState.bills[slot]) } : {}) };
+  dialogue.lastDocument = evidenceName;
   dialogue.draft = null;
   dialogue.offeredDraft = null;
   dialogue.numericPending = null;
@@ -507,7 +516,8 @@ export function dialogueView(dialogue) {
   return {
     workflow, language, evidence, draft, facts: caseState?.fields || {}, revision: caseState?.revision ?? 0,
     assessment, analysis: assessment ? electricityAnalysis(caseState, assessment) : null,
-    billEvidence: assessment ? caseState.bills : null, reportedProvider: caseState?.reportedProvider ?? null, demoReceipt: dialogue.demoReceipt ?? null,
+    billEvidence: assessment ? caseState.bills : null, meterEvidence: assessment ? caseState.meter ?? null : null,
+    reportedProvider: caseState?.reportedProvider ?? null, demoReceipt: dialogue.demoReceipt ?? null,
     demoReview: Boolean(dialogue.demoReview), guidanceSources: dialogue.guidanceSources || [],
     route: workflow === 'pension' ? recommend(caseState).route : null
   };

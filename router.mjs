@@ -1,4 +1,4 @@
-import { billExtraction, billVisionPrompt } from './electricity-evidence.mjs';
+import { billExtraction, billVisionPrompt, meterExtraction } from './electricity-evidence.mjs';
 import {converse as pension,gemini,vision as pensionVision} from './adapters.mjs';
 import {createElectricity,electricityConverse} from './electricity.mjs';
 import {redact} from './engine.mjs';
@@ -15,7 +15,7 @@ export async function vision(buffer, mime, opts = {}) {
     }
     const output = await gemini([{ text: billVisionPrompt },
       { inlineData: { mimeType: mime, data: buffer.toString('base64') } }], opts);
-    const document = billExtraction(output);
+    const document = billExtraction(output) ?? meterExtraction(output);
     if (!document) return { available: true, clear: false,
       reply: 'ఈ బిల్లు స్పష్టంగా కనిపించలేదు. పేజీ మొత్తాన్ని వెలుతురులో మరోసారి ఫోటో తీయండి.' };
     return { available: true, clear: true, document, reply: 'బిల్లులో కనిపించిన వివరాలను ఒకసారి చూసుకుందాం.' };

@@ -1,0 +1,485 @@
+{
+  "version": "2.0.0",
+  "asOf": "2026-12-10",
+  "jurisdiction": "IN-AP",
+  "sources": [
+    {
+      "id": "APERC",
+      "authority": "Andhra Pradesh Electricity Regulatory Commission",
+      "url": "https://aperc.gov.in/",
+      "attemptedOn": "2026-12-09",
+      "retrievedOn": null,
+      "status": "access_blocked",
+      "scope": "Regulations, tariff orders, consumer grievance redressal and Electricity Ombudsman"
+    },
+    {
+      "id": "APEPDCL",
+      "authority": "Eastern Power Distribution Company of Andhra Pradesh",
+      "url": "https://www.apepdcl.in/",
+      "attemptedOn": "2026-12-09",
+      "retrievedOn": null,
+      "status": "access_blocked",
+      "scope": "APEPDCL consumer bills and complaint services"
+    },
+    {
+      "id": "APCPDCL",
+      "authority": "Central Power Distribution Company of Andhra Pradesh",
+      "url": "https://www.apcpdcl.in/",
+      "attemptedOn": "2026-12-09",
+      "retrievedOn": null,
+      "status": "access_blocked",
+      "scope": "APCPDCL consumer bills and complaint services"
+    },
+    {
+      "id": "APSPDCL",
+      "authority": "Southern Power Distribution Company of Andhra Pradesh",
+      "url": "https://www.apspdcl.in/",
+      "attemptedOn": "2026-12-09",
+      "retrievedOn": null,
+      "status": "access_blocked",
+      "scope": "APSPDCL consumer bills and complaint services"
+    },
+    {
+      "id": "MOP",
+      "authority": "Ministry of Power",
+      "url": "https://powermin.gov.in/",
+      "attemptedOn": "2026-12-09",
+      "retrievedOn": null,
+      "status": "access_blocked",
+      "scope": "Electricity consumer rights rules and amendments"
+    },
+    {
+      "id": "INDIA_CODE",
+      "authority": "India Code",
+      "url": "https://www.indiacode.nic.in/",
+      "attemptedOn": "2026-12-09",
+      "retrievedOn": null,
+      "status": "access_blocked",
+      "scope": "Electricity Act and subordinate legislation"
+    },
+    {
+      "id": "CEA",
+      "authority": "Central Electricity Authority",
+      "url": "https://cea.nic.in/",
+      "attemptedOn": "2026-12-09",
+      "retrievedOn": null,
+      "status": "access_blocked",
+      "scope": "Metering regulations and applicability"
+    },
+    {
+      "id": "TARIFF",
+      "authority": "APERC",
+      "url": "https://www.apcpdcl.in/pdf/RST-Order-for-FY-2026-27.pdf",
+      "attemptedOn": "2026-12-10",
+      "retrievedOn": null,
+      "status": "access_blocked"
+    },
+    {
+      "id": "APERC-3",
+      "authority": "APERC",
+      "url": "https://aperc.gov.in/admin/upload/Regno3of2016.pdf",
+      "attemptedOn": "2026-12-10",
+      "retrievedOn": null,
+      "status": "access_blocked"
+    },
+    {
+      "id": "RIGHTS",
+      "authority": "Ministry of Power",
+      "url": "https://www.powermin.gov.in/static/uploads/2025/06/266bb136d5558dc98703bf796704e9aa.pdf",
+      "attemptedOn": "2026-12-10",
+      "retrievedOn": null,
+      "status": "access_blocked"
+    },
+    {
+      "id": "EAST-REG",
+      "authority": "APEPDCL",
+      "url": "https://www.apeasternpower.com/customersComplaintRegister",
+      "attemptedOn": "2026-12-10",
+      "retrievedOn": null,
+      "status": "access_blocked"
+    },
+    {
+      "id": "EAST-PROC",
+      "authority": "APEPDCL",
+      "url": "https://www.apeasternpower.com/footerCompainthandlingprocedures",
+      "attemptedOn": "2026-12-10",
+      "retrievedOn": null,
+      "status": "access_blocked"
+    },
+    {
+      "id": "EAST-CGRF",
+      "authority": "APEPDCL",
+      "url": "https://www.apeasternpower.com/complaintCgrfEn",
+      "attemptedOn": "2026-12-10",
+      "retrievedOn": null,
+      "status": "access_blocked"
+    },
+    {
+      "id": "OMB",
+      "authority": "Vidyut Ombudsman, Andhra Pradesh",
+      "url": "https://vidyutombudsman.ap.gov.in/",
+      "attemptedOn": "2026-12-10",
+      "retrievedOn": null,
+      "status": "access_blocked"
+    }
+  ],
+  "entries": [
+    {
+      "id": "apepdcl-complaint",
+      "topics": [
+        "complaint_route",
+        "documents",
+        "next_steps"
+      ],
+      "jurisdiction": "IN-AP",
+      "provider": "APEPDCL",
+      "applicability": "Consumer whose bill identifies APEPDCL.",
+      "sourceId": "APEPDCL",
+      "status": "unverified",
+      "limitation": "Registration channel, required documents, fees and timelines not verified.",
+      "instrument": null,
+      "clause": null,
+      "effectiveFrom": null
+    },
+    {
+      "id": "apcpdcl-complaint",
+      "topics": [
+        "complaint_route",
+        "documents",
+        "next_steps"
+      ],
+      "jurisdiction": "IN-AP",
+      "provider": "APCPDCL",
+      "applicability": "Consumer whose bill identifies APCPDCL.",
+      "sourceId": "APCPDCL",
+      "status": "unverified",
+      "limitation": "Registration channel, required documents, fees and timelines not verified.",
+      "instrument": null,
+      "clause": null,
+      "effectiveFrom": null
+    },
+    {
+      "id": "apspdcl-complaint",
+      "topics": [
+        "complaint_route",
+        "documents",
+        "next_steps"
+      ],
+      "jurisdiction": "IN-AP",
+      "provider": "APSPDCL",
+      "applicability": "Consumer whose bill identifies APSPDCL.",
+      "sourceId": "APSPDCL",
+      "status": "unverified",
+      "limitation": "Registration channel, required documents, fees and timelines not verified.",
+      "instrument": null,
+      "clause": null,
+      "effectiveFrom": null
+    },
+    {
+      "id": "aperc-escalation",
+      "topics": [
+        "escalation",
+        "timeline",
+        "fees",
+        "compensation"
+      ],
+      "jurisdiction": "IN-AP",
+      "provider": null,
+      "applicability": "AP consumer with an unresolved complaint. Exact procedural prerequisites need review.",
+      "sourceId": "APERC",
+      "status": "unverified",
+      "limitation": "Current forum, eligibility, deadlines, fees, compensation, escalation order and forms not verified.",
+      "instrument": null,
+      "clause": null,
+      "effectiveFrom": null
+    },
+    {
+      "id": "aperc-tariff",
+      "topics": [
+        "tariff",
+        "billing_breakdown"
+      ],
+      "jurisdiction": "IN-AP",
+      "provider": null,
+      "applicability": "Andhra Pradesh domestic LT-I(A); billing periods entirely within FY 2026–27.",
+      "sourceId": "TARIFF",
+      "status": "secondary_supported",
+      "limitation": "Founder-supplied audit cross-check. Original PDF blocked. Energy only; adjustments, duty, fees, subsidies and fixed charges excluded.",
+      "instrument": "APERC Retail Supply Tariff Order FY 2026–27",
+      "clause": "Chapter IX Table 9.7 and Chapter XI §1.1",
+      "effectiveFrom": "2026-04-01",
+      "effectiveUntil": "2027-04-01",
+      "category": "LT-I(A)",
+      "bands": [
+        {
+          "units": 30,
+          "paise": 190
+        },
+        {
+          "units": 45,
+          "paise": 300
+        },
+        {
+          "units": 50,
+          "paise": 450
+        },
+        {
+          "units": 100,
+          "paise": 600
+        },
+        {
+          "units": 175,
+          "paise": 875
+        },
+        {
+          "units": null,
+          "paise": 975
+        }
+      ]
+    },
+    {
+      "id": "cea-metering",
+      "topics": [
+        "meter_discrepancy",
+        "documents"
+      ],
+      "jurisdiction": "IN-AP",
+      "provider": null,
+      "applicability": "Meter readings, readings verification and meter-test guidance require the applicable rules and provider procedure.",
+      "sourceId": "CEA",
+      "status": "unverified",
+      "limitation": "Meter correction, inspection or test charges and timing not verified.",
+      "instrument": null,
+      "clause": null,
+      "effectiveFrom": null
+    },
+    {
+      "id": "consumer-rights",
+      "topics": [
+        "timeline",
+        "escalation"
+      ],
+      "jurisdiction": "IN-AP",
+      "provider": null,
+      "applicability": "National consumer rights may apply subject to current amendments and AP implementation.",
+      "sourceId": "MOP",
+      "status": "unverified",
+      "limitation": "Legal claims, deadlines and remedies withheld pending primary-source review.",
+      "instrument": null,
+      "clause": null,
+      "effectiveFrom": null
+    },
+    {
+      "id": "aperc-cgrf-timeline",
+      "topics": [
+        "timeline"
+      ],
+      "jurisdiction": "IN-AP",
+      "provider": null,
+      "applicability": "AP CGRF grievance admitted to the Forum.",
+      "sourceId": "APERC-3",
+      "instrument": "APERC Regulation No. 3 of 2016",
+      "clause": "13.3",
+      "effectiveFrom": null,
+      "status": "conflicting",
+      "limitation": "Current applicability alongside central rules needs primary review.",
+      "researchStatement": "Ordinarily 60 days from admission."
+    },
+    {
+      "id": "central-cgrf-timeline",
+      "topics": [
+        "timeline"
+      ],
+      "jurisdiction": "IN-AP",
+      "provider": null,
+      "applicability": "Central rule for grievance forums; current AP applicability must be established.",
+      "sourceId": "RIGHTS",
+      "instrument": "Electricity (Rights of Consumers) Rules, 2020",
+      "clause": "Rule 15(2)",
+      "effectiveFrom": "2020-12-31",
+      "status": "conflicting",
+      "limitation": "Receipt and admission are separate triggers. Do not select a deadline.",
+      "researchStatement": "Normally 30 days and no more than 45 days from receipt."
+    },
+    {
+      "id": "oral-access",
+      "topics": [
+        "accessibility"
+      ],
+      "jurisdiction": "IN-AP",
+      "provider": null,
+      "applicability": "AP CGRF oral complaint, transcription, left thumb impression and copy.",
+      "sourceId": "APERC-3",
+      "instrument": "APERC Regulation No. 3 of 2016",
+      "clause": "2.5 and proviso to 9.1",
+      "effectiveFrom": null,
+      "status": "secondary_supported",
+      "limitation": "Current intake practice and amendments unverified."
+    },
+    {
+      "id": "tenant-occupier",
+      "topics": [
+        "eligibility"
+      ],
+      "jurisdiction": "IN-AP",
+      "provider": null,
+      "applicability": "Occupier of supplied premises, including potential tenant eligibility.",
+      "sourceId": "APERC-3",
+      "instrument": "APERC Regulation No. 3 of 2016",
+      "clause": "2.4(e)",
+      "effectiveFrom": null,
+      "status": "secondary_supported",
+      "limitation": "Do not deny review; current requirements unverified."
+    },
+    {
+      "id": "cgrf-preparation",
+      "topics": [
+        "escalation"
+      ],
+      "jurisdiction": "IN-AP",
+      "provider": null,
+      "applicability": "AP CGRF forms and filing modes.",
+      "sourceId": "APERC-3",
+      "instrument": "APERC Regulation No. 3 of 2016",
+      "clause": "9.1, 9.3, Annexure I",
+      "effectiveFrom": null,
+      "status": "secondary_supported",
+      "limitation": "Contact, forms and filing modes require verification."
+    },
+    {
+      "id": "forum-receipt",
+      "topics": [
+        "acknowledgement"
+      ],
+      "jurisdiction": "IN-AP",
+      "provider": null,
+      "applicability": "AP CGRF and Ombudsman complaint acknowledgements.",
+      "sourceId": "APERC-3",
+      "instrument": "APERC Regulation No. 3 of 2016",
+      "clause": "9.2 and 18.2",
+      "effectiveFrom": null,
+      "status": "secondary_supported",
+      "limitation": "Official acknowledgment timing requires verification."
+    },
+    {
+      "id": "interim-relief",
+      "topics": [
+        "interim_relief"
+      ],
+      "jurisdiction": "IN-AP",
+      "provider": null,
+      "applicability": "Interim directions pending an AP CGRF or Ombudsman order.",
+      "sourceId": "APERC-3",
+      "instrument": "APERC Regulation No. 3 of 2016",
+      "clause": "13.4 and 22.4",
+      "effectiveFrom": null,
+      "status": "secondary_supported",
+      "limitation": "No guarantee; no automatic Section 56 formula."
+    },
+    {
+      "id": "ombudsman",
+      "topics": [
+        "escalation"
+      ],
+      "jurisdiction": "IN-AP",
+      "provider": null,
+      "applicability": "Review after an AP CGRF decision.",
+      "sourceId": "OMB",
+      "instrument": "APERC Regulation No. 3 of 2016",
+      "clause": "18.1, 19.2, Annexure II",
+      "effectiveFrom": null,
+      "status": "secondary_supported",
+      "limitation": "Confirm current pathway, deadline, and jurisdiction directly."
+    },
+    {
+      "id": "eastern-register",
+      "topics": [
+        "complaint_route"
+      ],
+      "jurisdiction": "IN-AP",
+      "provider": "APEPDCL",
+      "applicability": "APEPDCL customers.",
+      "sourceId": "EAST-REG",
+      "instrument": "Provider/authority publication",
+      "clause": "Consumer register page",
+      "effectiveFrom": null,
+      "status": "unverified",
+      "limitation": "Current registration interface not directly retrieved."
+    },
+    {
+      "id": "eastern-handling",
+      "topics": [
+        "next_steps"
+      ],
+      "jurisdiction": "IN-AP",
+      "provider": "APEPDCL",
+      "applicability": "APEPDCL bill complaints.",
+      "sourceId": "EAST-PROC",
+      "instrument": "Provider/authority publication",
+      "clause": "Complaint handling page",
+      "effectiveFrom": null,
+      "status": "unverified",
+      "limitation": "Current handling steps not directly retrieved."
+    },
+    {
+      "id": "eastern-cgrf",
+      "topics": [
+        "escalation"
+      ],
+      "jurisdiction": "IN-AP",
+      "provider": "APEPDCL",
+      "applicability": "APEPDCL consumers seeking grievance review.",
+      "sourceId": "EAST-CGRF",
+      "instrument": "Provider/authority publication",
+      "clause": "CGRF page",
+      "effectiveFrom": null,
+      "status": "unverified",
+      "limitation": "Current office, channels, and forms not directly retrieved."
+    },
+    {
+      "id": "meter-comparison",
+      "topics": [
+        "meter_discrepancy"
+      ],
+      "jurisdiction": "IN-AP",
+      "provider": null,
+      "applicability": "Compare like-for-like readings in AP.",
+      "sourceId": "CEA",
+      "instrument": "Provider/authority publication",
+      "clause": "Applicable meter rules and bill headings",
+      "effectiveFrom": null,
+      "status": "unverified",
+      "limitation": "Do not infer error, compensation or unsafe physical meter access."
+    },
+    {
+      "id": "protest-payment",
+      "topics": [
+        "interim_relief"
+      ],
+      "jurisdiction": "IN-AP",
+      "provider": null,
+      "applicability": "Disputed electricity demand with disconnection risk.",
+      "sourceId": "INDIA_CODE",
+      "instrument": "Electricity Act 2003",
+      "clause": "Section 56(1) proviso",
+      "effectiveFrom": null,
+      "status": "unverified",
+      "limitation": "No payment advice or estimate from one past bill."
+    },
+    {
+      "id": "historical-tariff",
+      "topics": [
+        "historical_tariff"
+      ],
+      "jurisdiction": "IN-AP",
+      "provider": null,
+      "applicability": "Historical billing periods only.",
+      "sourceId": "APERC",
+      "instrument": "Provider/authority publication",
+      "clause": "FY 2025–26 prior order",
+      "effectiveFrom": null,
+      "status": "superseded",
+      "limitation": "Use the order for the historical bill. No historical rates loaded."
+    }
+  ]
+}

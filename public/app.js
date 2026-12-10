@@ -606,7 +606,7 @@ function uploadPhoto(event) {
       if (pendingSequence === next) pendingSequence = null;
     }
     if (result.approval) requestApproval('document', 'Review the extracted details',
-      result.proposal.summary || Object.entries(result.proposal.bill || {}).map(([key,value]) => `${key}: ${value}`).join(' · '),
+      result.proposal.summary || Object.entries(result.proposal.bill || result.proposal.meter || {}).map(([key,value]) => `${key}: ${value}`).join(' · '),
       { token: result.approval, slot: !!result.proposal.bill, resumeVoice: selection.resumeVoice });
     if (result.reply) lastReply = result;
     await speak(result.reply, signal, { version: result.version, lang: result.language });

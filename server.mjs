@@ -1,5 +1,5 @@
 import { createDemoStore } from './demo-store.mjs';
-import { billExtraction } from './electricity-evidence.mjs';
+import { billExtraction, meterExtraction } from './electricity-evidence.mjs';
 import { evidenceReadback } from './electricity-guide.mjs';
 import { formatForSpeech } from './voice-text.mjs';
 import { auditionText, auditionVoices, voiceSettings } from './bulbul.mjs';
@@ -212,9 +212,13 @@ export function createApp({
       let reply = extracted.reply;
       let language = 'te-IN';
       if (dialogue.workflow === 'electricity') {
-        proposal = proposal ? billExtraction({ clear: true, ...proposal }) : null;
+        proposal = proposal ? billExtraction({ clear: true, ...proposal }) ?? meterExtraction({ clear: true, ...proposal }) : null;
         language = dialogue.language;
-        reply = proposal ? evidenceReadback(proposal.bill, language) : ({
+        reply = proposal?.bill ? evidenceReadback(proposal.bill, language) : proposal?.meter ? ({
+          'te-IN': 'మీటర్ ఫోటోలో ' + proposal.meter.read + ' కనిపిస్తోంది. వివరాలు సరిచూడండి.',
+          'hi-IN': 'फ़ोटो में ' + proposal.meter.read + ' की रीडिंग दिख रही है। एक बार जाँच लें।',
+          'en-IN': 'The photo shows ' + proposal.meter.read + ' on the meter. Please check the details.'
+        })[language] : ({
           'te-IN': 'బిల్లు స్పష్టంగా కనిపించలేదు. వెలుతురులో పేజీ మొత్తం మరోసారి తీయండి.',
           'hi-IN': 'बिल साफ़ नहीं दिखा। अच्छी रोशनी में पूरा पन्ना फिर से दिखाएँ।',
           'en-IN': 'I couldn’t read the bill clearly. Try the full page again in good light.'
@@ -228,7 +232,7 @@ export function createApp({
   });
   app.post('/api/document/approve', async (req, res) => {
     const pending = sessions.approve(req.session, req.body ?? {}, 'document');
-    if (req.session.dialogue.workflow === 'electricity' && !['previous','current'].includes(req.body.slot)) {
+    if (pending.document.type === 'electricity_bill' && !['previous','current'].includes(req.body.slot)) {
       deny(400, 'invalid_bill_period');
     }
     const result = await sessions.run(req.session, metadata(req, res), dialogue => {

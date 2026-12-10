@@ -1,5 +1,5 @@
 import { compareEvidence } from './electricity-evidence.mjs';
-import { retrieveElectricity, knowledgeBase } from './electricity-knowledge.mjs';
+import { retrieveElectricity, knowledgeBase, referenceEnergyCharge } from './electricity-knowledge.mjs';
 
 const pick = (lang, te, hi, en) => lang === 'te-IN' ? te : lang === 'hi-IN' ? hi : en;
 const labels = {
@@ -35,7 +35,9 @@ export function evidenceReadback(bill, language) {
 
 export function electricityAnalysis(state, baseline) {
   const evidence = compareEvidence(state, baseline);
-  return { ...evidence, knowledgeVersion: knowledgeBase.version };
+  const tariff = Object.fromEntries(Object.entries(state.bills).map(([slot, bill]) => [slot, referenceEnergyCharge(bill)]));
+  const printedPaymentCredit = state.bills.current?.paymentCredited ?? null;
+  return { ...evidence, tariff, printedPaymentCredit, knowledgeVersion: knowledgeBase.version };
 }
 
 function guidance(topic, analysis, language) {
@@ -64,6 +66,13 @@ function guidance(topic, analysis, language) {
           'Check the first and last billing dates, then ask the provider how many days it billed.');
         break;
       }
+      if (analysis.components.arrears > 0 && analysis.printedPaymentCredit != null) {
+        const credit = analysis.printedPaymentCredit;
+        text = pick(language, `బిల్లులో ${credit} రూపాయల చెల్లింపు జమ కనిపిస్తోంది. మీరు చెల్లించిన రసీదుతో పోల్చి, బకాయి ఏ నెలదో అడగండి.`,
+          `बिल में ${credit} रुपये जमा दिखते हैं। रसीद से मिलाकर पूछें कि बकाया किस महीने का है।`,
+          `The bill shows ₹${credit} credited. Compare that with your receipt and ask which month the arrears cover.`);
+        break;
+      }
       if (analysis.components.arrears > 0) {
         const amount = analysis.components.arrears;
         text = pick(language,
@@ -79,13 +88,19 @@ function guidance(topic, analysis, language) {
     case 'escalation':
       text = pick(language, 'ముందు ఫిర్యాదు రిఫరెన్స్ భద్రపరచండి. అది పరిష్కారం కాకపోతే, సరైన ఫోరం ఏంటో విద్యుత్ సంస్థ లేదా APERC ద్వారా నిర్ధారించండి.',
         'शिकायत का नंबर संभालकर रखें। मामला अटका हो तो सही मंच बिजली कंपनी या APERC से पता करें।',
-        'Keep your complaint reference. If it remains unresolved, verify the right grievance forum with your DISCOM or APERC.');
+        'Keep the complaint reference, both bills, any payment proof and the provider’s reply. If unresolved, ask your DISCOM or APERC which grievance forum handles it and how to file.');
       break;
-    case 'tariff':
+    case 'tariff': {
+      const charge = analysis.tariff.current;
+      if (charge && !analysis.mismatches.length && !analysis.issues.includes('check_period')) return { records, text: pick(language,
+        `బిల్లులోని యూనిట్లకు సూచన లెక్క ప్రకారం విద్యుత్ వాడకం ఛార్జీ ${charge.rupees} రూపాయలు. ఇది పూర్తి బిల్లు కాదు. అధికారిక ఆర్డర్‌ను నేరుగా చూడలేకపోయాను.`,
+        `संदर्भ दर से खपत का शुल्क ${charge.rupees} रुपये बनता है। इसमें बाकी शुल्क शामिल नहीं हैं। मूल आदेश की पुष्टि बाकी है।`,
+        `The reference rate gives ₹${charge.rupees.toFixed(2)} for energy alone. The original order still needs verification. Other charges are separate.`) };
       text = pick(language, 'వర్తించే టారిఫ్ నేను నిర్ధారించలేకపోయాను. బిల్లు కాలం, కనెక్షన్ రకం ఉన్న టారిఫ్ ఆర్డర్‌ను చూడాలి.',
         'लागू दर की पुष्टि नहीं है। बिल की अवधि और कनेक्शन श्रेणी वाला टैरिफ आदेश देखें।',
         'I couldn’t verify the applicable rate. Check the tariff order for the bill dates and connection category.');
       break;
+    }
     case 'compensation':
       text = pick(language, 'ఈ కేసుకు పరిహారం వర్తిస్తుందో లేదా ఎంత వస్తుందో నిర్ధారించలేకపోయాను.',
         'मैं पुष्टि नहीं कर पाया कि इस मामले में मुआवज़ा लागू है या कितना मिलेगा।',
@@ -121,6 +136,20 @@ export function guideElectricity(topic, state, baseline, language) {
     'మీరు చెప్పిన వివరాలు, బిల్లులో కనిపించిన వివరాలు సరిపోలడం లేదు. ముందు ఆ తేడా సరిచూద్దాం.',
     'आपकी बात और दस्तावेज़ में फर्क है। पहले उसे जाँच लें।',
     'Your report and the document differ. Let’s resolve that before preparing a complaint.'), records: [] };
+  if (topic === 'meter_discrepancy' && analysis.meterComparison) {
+    const result = analysis.meterComparison === 'possible_discrepancy' ? pick(language,
+      'ఫోటో రీడింగ్ బిల్లు కంటే తక్కువగా ఉంది. తేడా ఉండొచ్చు.',
+      'फ़ोटो की रीडिंग बिल से कम है। अंतर हो सकता है।',
+      'The display reading is lower than the bill reading. That is a possible discrepancy.') : pick(language,
+      'బిల్లు, ఫోటో చూసి మాత్రమే తప్పు నిర్ధారించలేం.',
+      'बिल और फ़ोटो से अकेले ग़लती तय नहीं होती।',
+      'The bill and photo alone do not establish a reading error.');
+    return { text: result + ' ' + pick(language,
+      'మీటర్ నంబరు, తేదీ, యూనిట్లు, మీటర్ మార్పు లేదా రోల్ఓవర్ వివరాలు సంస్థతో సరిచూడండి.',
+      'मीटर नंबर, तारीख, यूनिट और मीटर बदलने या रोलओवर की जानकारी कंपनी से मिलाएँ।',
+      'Ask the provider to verify the meter identity, date, units, register, replacement and rollover.'),
+      records: retrieveElectricity({ provider: analysis.provider, topics: [topic] }) };
+  }
   if (baseline.amountDelta != null) {
     const amount = Math.abs(baseline.amountDelta);
     const increased = baseline.amountDelta >= 0;
@@ -202,7 +231,7 @@ export function enrichGrievance(draft, state, baseline) {
   }
   return { ...draft, english: `${title}. ${draft.english}\n\nComparison: ${requestEn}`,
     telugu: `${draft.telugu}\n\nపోలిక: ${requestTe}`, details: [draft.details, ...rows].join('\n'),
-    sourceIds: route.records.filter(record => record.status === 'verified').map(record => record.id),
+    sourceIds: route.records.filter(record => ['primary_verified', 'verified'].includes(record.status)).map(record => record.id),
     routeGuidance: route.text,
-    officialPortal: route.records.find(record => record.status === 'verified')?.sourceUrl || '' };
+    officialPortal: route.records.find(record => ['primary_verified', 'verified'].includes(record.status))?.sourceUrl || '' };
 }
