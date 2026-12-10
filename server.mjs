@@ -1,6 +1,6 @@
 import { createDemoStore } from './demo-store.mjs';
 import { billExtraction } from './electricity-evidence.mjs';
-import { evidenceReadback, guideElectricity } from './electricity-guide.mjs';
+import { evidenceReadback } from './electricity-guide.mjs';
 import { formatForSpeech } from './voice-text.mjs';
 import { auditionText, auditionVoices, voiceSettings } from './bulbul.mjs';
 import { providerFailure, stageResult } from './provider-status.mjs';
@@ -12,8 +12,7 @@ import { pathToFileURL } from 'node:url';
 import { redact } from './engine.mjs';
 import { vision } from './router.mjs';
 import { stt, tts } from './adapters.mjs';
-import { assess } from './electricity.mjs';
-import { acceptDocument, contextualTurn } from './conversation.mjs';
+import { acceptDocument, contextualTurn, documentFollowUp } from './conversation.mjs';
 import { createContextModel, languages } from './context-model.mjs';
 import { createSessions, SessionError } from './sessions.mjs';
 
@@ -234,18 +233,7 @@ export function createApp({
     }
     const result = await sessions.run(req.session, metadata(req, res), dialogue => {
       const updated = acceptDocument(dialogue, pending.document, req.body.slot);
-      const language = updated.language;
-      const acknowledge = {
-        'te-IN': 'ఈ బిల్లు వివరాలు జోడించాను.',
-        'hi-IN': 'इस बिल की जानकारी जोड़ दी है।',
-        'en-IN': 'I’ve added the bill details you confirmed.'
-      }[language];
-      if (updated.workflow !== 'electricity' || !updated.caseState.bills.previous || !updated.caseState.bills.current) {
-        return { dialogue: updated, reply: acknowledge, language };
-      }
-      const result = guideElectricity('cause', updated.caseState, assess(updated.caseState), language);
-      updated.guidanceSources = result.records;
-      return { dialogue: updated, reply: result.text, language };
+      return { dialogue: updated, reply: documentFollowUp(updated), language: updated.language };
     });
     res.json(result);
   });

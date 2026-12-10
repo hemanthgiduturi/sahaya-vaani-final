@@ -21,9 +21,9 @@ import { createDemoStore } from './demo-store.mjs';
 
 const digest = data => createHash('sha256').update(data).digest('hex');
 const fixtures = new Map([
-  ['previous-bill.png', { provider: 'APCPDCL', amount: 400, units: 70, days: 31, readingStart: 4230, readingEnd: 4300,
+  ['previous-bill.png', { provider: 'APEPDCL', amount: 400, units: 70, days: 31, readingStart: 4230, readingEnd: 4300,
     periodStart: '2026-01-01', periodEnd: '2026-02-01', energyCharge: 310, fixedCharge: 60, arrears: 0, otherCharges: 30 }],
-  ['current-bill.png', { provider: 'APCPDCL', amount: 1800, units: 220, days: 28, readingStart: 4300, readingEnd: 4520,
+  ['current-bill.png', { provider: 'APEPDCL', amount: 1800, units: 220, days: 28, readingStart: 4300, readingEnd: 4520,
     periodStart: '2026-02-01', periodEnd: '2026-03-01', energyCharge: 1190, fixedCharge: 60, arrears: 500, otherCharges: 50 }]
 ].map(([name,bill]) => [digest(readFileSync('public/demo/' + name)), bill]));
 createApp({
@@ -92,7 +92,9 @@ with tempfile.TemporaryDirectory(prefix="sahaya-rc8-browser-") as data:
                     expect(page.locator("#approval")).to_be_visible()
                     expect(page.locator("#approve")).to_be_disabled()
                     page.locator("#billSlot").select_option(period)
-                    page.locator("#approve").click()
+                    with page.expect_response(lambda response: response.url.endswith("/api/document/approve")) as approval:
+                        page.locator("#approve").click()
+                    assert approval.value.ok
                 else:
                     expect(page.locator("#reply")).to_contain_text("couldn’t read")
                 page.locator("#handle").click()
@@ -107,8 +109,16 @@ with tempfile.TemporaryDirectory(prefix="sahaya-rc8-browser-") as data:
             picture("current-bill.png", "current")
             expect(page.locator("#fields")).to_contain_text("₹1400")
             expect(page.locator("#fields")).to_contain_text("4300 → 4520")
+            expect(page.locator("#fields")).to_contain_text("APEPDCL")
+            expect(page.locator("#drawerReply")).to_contain_text("say “prepare the draft")
             turn("What should I do next?", "Arrears increased by ₹500")
-            turn("Prepare the draft.")
+            turn("The current bill is 1850 rupees.", "the document differ")
+            expect(page.locator("#fields")).to_contain_text("Current bill · your report")
+            expect(page.locator("#fields")).to_contain_text("₹1850")
+            expect(page.locator("#fields")).to_contain_text("Current bill · confirmed photo")
+            expect(page.locator("#fields")).to_contain_text("₹1800")
+            expect(page.locator("#demoReview")).to_be_disabled()
+            turn("The current bill is 1800 rupees.", "say “prepare the draft")
             turn("Prepare the draft.", "The draft is ready")
             page.locator("#demoReview").click()
             expect(page.locator("#demoSend")).to_be_enabled()
@@ -124,7 +134,7 @@ with tempfile.TemporaryDirectory(prefix="sahaya-rc8-browser-") as data:
             assert reference.startswith("DEMO-"), reference
             turn("submit to demo service", "original reference")
             expect(page.locator("#receiptReference")).to_have_text(reference)
-            print("PASS: photo import with blur/review, measured comparison, guided next step, draft, consent and idempotent DEMO receipt")
+            print("PASS: APEPDCL photo review, both conflict values, proactive draft, consent and idempotent DEMO receipt")
             stop(server)
             server = start()
             session()

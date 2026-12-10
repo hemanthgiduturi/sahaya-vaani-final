@@ -86,6 +86,11 @@ function guidance(topic, analysis, language) {
         'लागू दर की पुष्टि नहीं है। बिल की अवधि और कनेक्शन श्रेणी वाला टैरिफ आदेश देखें।',
         'I couldn’t verify the applicable rate. Check the tariff order for the bill dates and connection category.');
       break;
+    case 'compensation':
+      text = pick(language, 'ఈ కేసుకు పరిహారం వర్తిస్తుందో లేదా ఎంత వస్తుందో నిర్ధారించలేకపోయాను.',
+        'मैं पुष्टि नहीं कर पाया कि इस मामले में मुआवज़ा लागू है या कितना मिलेगा।',
+        'I couldn’t verify whether compensation applies in this case or what amount would apply.');
+      break;
     case 'timeline':
     case 'fees':
       text = pick(language, 'ఈ ఫిర్యాదుకు గడువు లేదా ఫీజు నిర్ధారణ కాలేదు. మీ విద్యుత్ సంస్థతో తనిఖీ చేయండి.',

@@ -23,7 +23,7 @@ def bill(period, start, end, days, readings, units, charges, total):
     draw.rectangle((0, 0, 1200, 106), fill="#9b2919")
     line((60, 30), "DEMO  /  NOT AN OFFICIAL BILL", 40, "#ffffff", True)
     line((60, 155), "Synthetic electricity statement", 52, NAVY, True)
-    line((60, 237), "Sample provider label: APCPDCL", 35, MUTED)
+    line((60, 237), "Sample provider label: APEPDCL", 35, MUTED)
     line((60, 299), period, 34, MUTED, True)
     section = [
         ("Printed billing start", start),

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createDialogue, contextualTurn, acceptDocument, dialogueView } from './conversation.mjs';
+import { createDialogue, contextualTurn, acceptDocument, dialogueView, documentFollowUp } from './conversation.mjs';
 import { assess, createElectricity, updateElectricity } from './electricity.mjs';
 import { compareEvidence, billExtraction } from './electricity-evidence.mjs';
 import { guideElectricity } from './electricity-guide.mjs';
@@ -13,10 +13,10 @@ import { formatForSpeech } from './voice-text.mjs';
 import { vision } from './router.mjs';
 import { voiceSettings } from './bulbul.mjs';
 
-const previous = { provider: 'APCPDCL', periodStart: '2026-01-01', periodEnd: '2026-02-01',
+const previous = { provider: 'APEPDCL', periodStart: '2026-01-01', periodEnd: '2026-02-01',
   amount: 400, units: 70, days: 31, readingStart: 4230, readingEnd: 4300, energyCharge: 310,
   arrears: 0, fixedCharge: 60, otherCharges: 30 };
-const current = { provider: 'APCPDCL', periodStart: '2026-02-01', periodEnd: '2026-03-01',
+const current = { provider: 'APEPDCL', periodStart: '2026-02-01', periodEnd: '2026-03-01',
   amount: 1800, units: 220, days: 28, readingStart: 4300, readingEnd: 4520, energyCharge: 1190,
   arrears: 500, fixedCharge: 60, otherCharges: 50 };
 
@@ -41,7 +41,7 @@ test('extraction keeps only bounded visible fields and discards identity data, i
   } });
   assert.equal(proposal.bill.amount, 1800);
   assert.equal(proposal.bill.readingEnd, 4520);
-  assert.equal(proposal.bill.provider, 'APCPDCL');
+  assert.equal(proposal.bill.provider, 'APEPDCL');
   assert.deepEqual(proposal.rejected, ['days', 'periodEnd']);
   assert.equal(proposal.bill.person, undefined);
   assert.equal(proposal.bill.meterNumber, undefined);
@@ -92,7 +92,7 @@ test('the comparison distinguishes reconciled, unexplained, uncomparable and con
   const warnings = compareEvidence(mismatch, assess(mismatch)).issues;
   assert.ok(warnings.includes('current_reading_check'));
   assert.ok(warnings.includes('check_period'));
-  const conflict = { ...updateElectricity(state, { currentAmount: 1850 }), reportedProvider: 'APEPDCL' };
+  const conflict = { ...updateElectricity(state, { currentAmount: 1850 }), reportedProvider: 'APCPDCL' };
   const contradictory = compareEvidence(conflict, assess(conflict));
   assert.deepEqual(contradictory.mismatches, ['currentAmount','provider']);
   assert.equal(contradictory.provider, null);
@@ -114,7 +114,7 @@ async function prepareCase(store, changes = {}) {
 test('confirmed OCR produces a bilingual grievance but generic consent and refusal never submit it', async () => {
   const store = createDemoStore();
   const { draft, g2 } = await prepareCase(store);
-  assert.match(draft.draft.english, /APCPDCL/);
+  assert.match(draft.draft.english, /APEPDCL/);
   assert.match(draft.draft.english, /1400|increase/);
   assert.match(draft.draft.telugu, /అధికారికి|పరిశీలన/);
   assert.equal(draft.evidence.bill_previous.source, 'document_readback_confirmed');
@@ -185,4 +185,45 @@ test('automatic Telugu defaults to founder-approved Kavitha and speech formattin
   assert.equal(formatForSpeech('₹1,850', 'te-IN'), 'వెయ్యి ఎనిమిది వందల యాభై రూపాయలు');
   assert.equal(formatForSpeech('₹1,850.75', 'en-IN'), '1850.75 rupees');
   assert.equal(formatForSpeech('1850.75 రూపాయలు', 'te-IN'), '1850.75 రూపాయలు');
+});
+
+test('confirmed flagship photos invite one explicit draft command, and conflicting sources invalidate the offer', async () => {
+  const g2 = { store: createDemoStore(), sessionId: 'A'.repeat(32), vision: true };
+  const seed = await contextualTurn(createDialogue(), { text: 'Electricity bill', g2 });
+  const first = acceptDocument(seed.dialogue, { type: 'electricity_bill', bill: previous }, 'previous');
+  assert.match(documentFollowUp(first), /this month’s bill/);
+  assert.equal(first.offeredDraft, null);
+  const reviewed = acceptDocument(first, { type: 'electricity_bill', bill: current }, 'current');
+  assert.match(documentFollowUp(reviewed), /say “prepare the draft/);
+  assert.equal(reviewed.draft, null);
+  assert.equal(reviewed.offeredDraft, reviewed.caseState.revision);
+  const draft = await contextualTurn(reviewed, { text: 'Prepare the draft', g2 });
+  assert.match(draft.dialogue.draft.english, /APEPDCL/);
+
+  const different = await contextualTurn(reviewed, { text: 'The current bill is 1850 rupees.', g2 });
+  const view = dialogueView(different.dialogue);
+  assert.equal(view.facts.currentAmount, 1850);
+  assert.equal(view.billEvidence.current.amount, 1800);
+  assert.ok(view.analysis.mismatches.includes('currentAmount'));
+  assert.equal(different.dialogue.offeredDraft, null);
+  const declined = await contextualTurn(different.dialogue, { text: 'Prepare the draft', g2 });
+  assert.equal(declined.dialogue.draft, null);
+  const corrected = await contextualTurn(different.dialogue, { text: 'The current bill is 1800 rupees.', g2 });
+  assert.match(corrected.reply, /say “prepare the draft/);
+  assert.equal(corrected.dialogue.offeredDraft, corrected.dialogue.caseState.revision);
+});
+
+test('regulatory compensation, deadlines and fees stay unverified for APEPDCL', async () => {
+  const g2 = { store: createDemoStore(), sessionId: 'A'.repeat(32), vision: false };
+  const seed = await contextualTurn(createDialogue(), { text: 'APEPDCL electricity bill', g2 });
+  for (const [question, expected] of [
+    ['What compensation can I claim?', /couldn’t verify.*compensation/i],
+    ['What is the deadline?', /couldn’t verify.*deadline/i],
+    ['What fees apply?', /couldn’t verify.*fee/i]
+  ]) {
+    const answer = await contextualTurn(seed.dialogue, { text: question, g2 });
+    assert.match(answer.reply, expected);
+    assert.doesNotMatch(answer.reply, /₹|[0-9]/);
+    assert.ok(answer.dialogue.guidanceSources.every(source => source.status === 'unverified'));
+  }
 });

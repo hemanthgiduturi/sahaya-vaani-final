@@ -42,3 +42,11 @@ RC8 implements actual camera/file selection and a Gemini image adapter with cons
 Independent tests passed for draft approval, refusal, corrections, duplicate prevention, photo/readback flow with injected extraction and actual persistent lookup across server restart. G1 and full G2 remain open pending the Android script and authoritative AP source verification.
 
 RC8 verification passed 130 Node tests, retaining the 122 RC7 tests with the release-label expectation updated. Chromium passed retained draft, offline and voice checks plus the G2 evidence-to-receipt flow with injected image extraction. A real key-free Docker Compose instance accepted a DEMO receipt and returned the same reference after a container restart, using an isolated named volume and a temporary Cloud build CA mount. The live services and handset were not available to this verification run.
+
+### RC8 recovery | 10 December 2026
+
+The interrupted run left RC8 committed locally at `c63ac3d`, with the original source ZIP and 130 passing Node tests recorded. GitHub still pointed the development branch at RC7 when recovery started. The recovery builds on both commits. RC7 remains the rollback checkpoint at `8546720`.
+
+The flagship fixtures now use APEPDCL. Confirming both usable bills reads the comparison and offers a draft, ready for one explicit preparation command. Conflicts block the draft and show the reported and photo values together. A corrected value can restore the offer. Photo approval is tied to the session, and foreground voice can resume after approval when it was already active. Regulatory deadlines, fees, and compensation amounts remain unverified and disabled.
+
+All 132 Node tests and the Chromium draft, simulated voice, and APEPDCL evidence-to-DEMO flows passed. Official APEPDCL/APERC evidence is pending the research packet. Live Android camera, Gemini extraction, and RC8 handset timing are still open.

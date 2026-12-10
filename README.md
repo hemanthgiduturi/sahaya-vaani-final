@@ -4,11 +4,11 @@ Private Android test candidate for high electricity bills and stopped pensions. 
 
 ## Upgrade on a Samsung Galaxy A15
 
-Stop RC7 with Ctrl+C. Keep the existing installation and its copy of the project. Download the RC8 ZIP to Android Downloads, then run these commands in the same Termux shell. If Termux lacks storage access, run `termux-setup-storage` first. Node 22.8 or later is required.
+Stop RC7 with Ctrl+C. Keep the existing installation and its copy of the project. Download the current RC8 ZIP to Android Downloads, then run these commands in the same Termux shell. The separate APEPDCL folder preserves any previous RC8 installation. If Termux lacks storage access, run `termux-setup-storage` first. Node 22.8 or later is required.
 
 ```sh
-mkdir -p "$HOME/sahaya-vaani-rc8-test"
-cd "$HOME/sahaya-vaani-rc8-test"
+mkdir -p "$HOME/sahaya-vaani-rc8-apepdcl"
+cd "$HOME/sahaya-vaani-rc8-apepdcl"
 unzip "$HOME/storage/downloads/Sahaya_Vaani_RC8.zip"
 cd sahaya-vaani-rc8
 node --version
@@ -48,7 +48,7 @@ Open the same loopback URL and choose **Allow cloud session**. Permit Chrome to 
 
 ### Demo data and official guidance
 
-- [Download the printable synthetic bill pair](public/demo/printable-bills.pdf). The PWA also offers previous, current and unreadable PNGs in Case and Judge View.
+- [Download the printable synthetic APEPDCL bill pair](public/demo/printable-bills.pdf). The PWA also offers previous, current and unreadable PNGs in Case and Judge View.
 - Cloud activity sends authorised synthetic speech to Sarvam and case text to the configured Gemini service. Uploading a photo and approving its extracted details are separate actions. Use synthetic data for this release.
 - The local demo ledger retains the reference, timestamp, DEMO status and minimal structured submission facts. It does not retain the image, conversation, citizen identity, or draft text. Copy the reference for later lookup or explicitly save a case copy in the PWA. Restarting on the same ledger directory preserves status.
 - The [electricity source register](docs/ELECTRICITY_SOURCE_REGISTER.md) records primary-source access and applicability. Current official procedures, tariff rates, timelines and fees are gated until verified. The app offers evidence-specific guidance and suggests using the official contact printed on the bill. The demo service is local and sends nothing to government or providers.

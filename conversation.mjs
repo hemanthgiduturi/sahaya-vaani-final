@@ -78,6 +78,7 @@ function pendingField(dialogue) {
 function electricityTopic(text) {
   if (/escala|ombudsman|grievance forum|పై అధికార|అంబుడ్స్|लोकपाल|फोरम/i.test(text)) return 'escalation';
   if (/tariff|rate per|టారిఫ్|दर प्रति|टैरिफ/i.test(text)) return 'tariff';
+  if (/compensation|పరిహారం|मुआव(?:ज़|ज)ा|क्षतिपूर्ति/i.test(text)) return 'compensation';
   if (/deadline|how long|గడువు|समय.सीमा/i.test(text)) return 'timeline';
   if (/\bfee(?:s)?\b|ఫీజు|फ़ीस|शुल्क लगेगा/i.test(text)) return 'fees';
   if (/meter reading|మీటర్ రీడింగ్|मीटर रीडिंग/i.test(text)) return 'meter_discrepancy';
@@ -401,8 +402,10 @@ export async function contextualTurn(input, { text, model, signal, sequence, now
   if (plan.intent === 'clarify' || plan.route === 'unsupported') return finishTurn(reply('clarify'));
   const field = pendingField(dialogue);
   if (corrected && dialogue.caseState !== original && /^(?:previous|current)Amount$/.test(corrected)) {
+    const bills = dialogue.caseState.bills;
+    const review = g2 && bills.previous && bills.current ? reviewElectricityCase(dialogue) : summary(dialogue);
     return finishTurn(pick(dialogue.language, [
-      `సరిచేశాను. ${summary(dialogue)}`, `रकम ठीक कर दी। ${summary(dialogue)}`, `I’ve updated it. ${summary(dialogue)}`
+      `సరిచేశాను. ${review}`, `रकम ठीक कर दी। ${review}`, `I’ve updated it. ${review}`
     ]));
   }
   if (dialogue.draft) return finishTurn(reply('ack'));
@@ -425,13 +428,7 @@ export async function contextualTurn(input, { text, model, signal, sequence, now
       ]);
       return finishTurn([upload, field && reply(field)].filter(Boolean).join(' '), true);
     }
-    if (!field) {
-      const baseline = assess(dialogue.caseState);
-      const result = guideElectricity('cause', dialogue.caseState, baseline, dialogue.language);
-      dialogue.guidanceSources = result.records;
-      if (draftAllowed(dialogue)) dialogue.offeredDraft = dialogue.caseState.revision;
-      return finishTurn([result.text, draftAllowed(dialogue) ? reply('draft') : null].filter(Boolean).join(' '));
-    }
+    if (!field) return finishTurn(reviewElectricityCase(dialogue));
   }
   if (!field) return finishTurn(offer(dialogue));
   const welcome = opening && !['concern','confusion'].includes(plan.tone) ? pick(dialogue.language, dialogue.workflow === 'electricity' ? [
@@ -440,6 +437,37 @@ export async function contextualTurn(input, { text, model, signal, sequence, now
     'సరే, ముందు ఏం జరిగిందో తెలుసుకుందాం.', 'ठीक है, पहले समझते हैं क्या हुआ।', 'Let’s start with what happened.'
   ]) : '';
   return finishTurn([welcome, reply(field)].filter(Boolean).join(' '), true);
+}
+
+function reviewElectricityCase(dialogue) {
+  const { caseState, language } = dialogue;
+  const result = guideElectricity('cause', caseState, assess(caseState), language);
+  dialogue.guidanceSources = result.records;
+  if (draftAllowed(dialogue)) {
+    dialogue.offeredDraft = caseState.revision;
+    return `${result.text} ${say(language, 'draft')}`;
+  }
+  return result.text;
+}
+
+export function documentFollowUp(dialogue) {
+  const { language, workflow, caseState } = dialogue;
+  if (workflow !== 'electricity') return pick(language, [
+    'పత్రం వివరాలు జోడించాను.', 'दस्तावेज़ की जानकारी जोड़ दी है।', 'I’ve added the document details you confirmed.'
+  ]);
+  if (caseState.bills.previous && caseState.bills.current) {
+    return reviewElectricityCase(dialogue);
+  }
+  if (caseState.bills.previous) return pick(language, [
+    'గత బిల్లు వివరాలు జోడించాను. ఈ నెల బిల్లు ఉంటే దాని ఫోటో చూపించండి.',
+    'पिछले बिल की जानकारी जोड़ दी है। इस महीने का बिल हो तो उसकी फ़ोटो दिखाइए।',
+    'I’ve added the previous bill. If you have this month’s bill, show me its photo next.'
+  ]);
+  return pick(language, [
+    'ఈ నెల బిల్లు వివరాలు జోడించాను. గత బిల్లు ఉంటే దాని ఫోటో చూపించండి.',
+    'इस महीने के बिल की जानकारी जोड़ दी है। पिछला बिल हो तो उसकी फ़ोटो दिखाइए।',
+    'I’ve added the current bill. If you have last month’s bill, show me its photo next.'
+  ]);
 }
 
 export function acceptDocument(input, document, slot, now = new Date()) {
@@ -479,7 +507,7 @@ export function dialogueView(dialogue) {
   return {
     workflow, language, evidence, draft, facts: caseState?.fields || {}, revision: caseState?.revision ?? 0,
     assessment, analysis: assessment ? electricityAnalysis(caseState, assessment) : null,
-    billEvidence: assessment ? caseState.bills : null, demoReceipt: dialogue.demoReceipt ?? null,
+    billEvidence: assessment ? caseState.bills : null, reportedProvider: caseState?.reportedProvider ?? null, demoReceipt: dialogue.demoReceipt ?? null,
     demoReview: Boolean(dialogue.demoReview), guidanceSources: dialogue.guidanceSources || [],
     route: workflow === 'pension' ? recommend(caseState).route : null
   };

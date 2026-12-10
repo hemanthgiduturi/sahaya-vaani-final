@@ -20,6 +20,7 @@ let outputProvider = '—';
 let inputProvider = '—';
 let savedView = null;
 let approval = null;
+let photoSelection = null;
 let refreshAfterNetwork = false;
 let cachedAudio = null;
 let lookedUpReceipt = null;
@@ -98,24 +99,36 @@ function renderCase() {
   }
   if (savedView) row('View', 'Saved copy');
   for (const [key, title] of Object.entries(caseLabels)) {
-    const value = snapshot.assessment?.values[key] ?? snapshot.facts?.[key];
-    const currency = /(?:Amount|Arrears|Charges)$/.test(key);
-    const source = snapshot.assessment?.conflicts.includes(key) ? ' · check against the document' : '';
-    if (value != null) row(title, (currency ? '₹' : '') + value + source);
+    const reported = snapshot.facts?.[key];
+    const value = snapshot.assessment?.values[key] ?? reported;
+    const currency = /(?:Amount|Arrears|Charges)$/.test(key) ? '₹' : '';
+    if (snapshot.assessment?.conflicts.includes(key)) {
+      row(title + ' · your report', currency + reported);
+      row(title + ' · confirmed photo', currency + value);
+    } else if (value != null) {
+      row(title, currency + value);
+    }
   }
   if (snapshot.assessment?.amountDelta != null) {
     const delta = snapshot.assessment.amountDelta;
-    row('Bill difference', delta < 0 ? '₹' + -delta + ' less' : '₹' + delta);
+    const photoAmountConflict = snapshot.assessment.conflicts.some(key => key.endsWith('Amount'));
+    row(photoAmountConflict ? 'Bill difference from confirmed photos' : 'Bill difference',
+      delta < 0 ? '₹' + -delta + ' less' : '₹' + delta);
   }
   row('Provider', snapshot.analysis?.provider);
+  if (snapshot.analysis?.mismatches.includes('provider')) row('Provider · your report', snapshot.reportedProvider);
   for (const [slot, bill] of Object.entries(snapshot.billEvidence || {})) {
     const label = slot === 'previous' ? 'Previous photo' : 'Current photo';
+    if (snapshot.analysis?.mismatches.includes('provider')) row(label + ' provider', bill.provider);
     if (bill.periodStart && bill.periodEnd) row(label + ' dates', `${bill.periodStart} to ${bill.periodEnd}`);
     if (bill.readingStart != null && bill.readingEnd != null) row(label + ' readings', `${bill.readingStart} → ${bill.readingEnd}`);
     if (bill.fixedCharge != null) row(label + ' fixed charge', '₹' + bill.fixedCharge);
     if (bill.energyCharge != null) row(label + ' energy charge', '₹' + bill.energyCharge);
   }
-  if (snapshot.analysis?.mismatches.length) row('Resolve before review', snapshot.analysis.mismatches.join(', '));
+  if (snapshot.analysis?.mismatches.length) {
+    const labels = { provider: 'Provider names', billing_period: 'Bill dates or photo order' };
+    row('Resolve before review', snapshot.analysis.mismatches.map(key => caseLabels[key] || labels[key] || key).join(', '));
+  }
   if (snapshot.route && snapshot.route !== 'collect_information') row('Next step', snapshot.route);
   $('fields').replaceChildren(...nodes);
 }
@@ -542,8 +555,8 @@ $('review').onclick = () => {
   }));
 };
 
-function requestApproval(kind, label, details, token = null, slot = false) {
-  approval = { kind, token };
+function requestApproval(kind, label, details, { token = null, slot = false, resumeVoice = false } = {}) {
+  approval = { kind, token, resumeVoice };
   $('approvalTitle').textContent = label;
   $('approvalDetails').textContent = details;
   $('billPeriod').hidden = !slot;
@@ -556,13 +569,15 @@ function requestApproval(kind, label, details, token = null, slot = false) {
 
 function offerPhoto() {
   if (!session) return open($('consent'));
+  const resumeVoice = active;
   stopWork();
   if (!config.vision || !view.workflow) {
     run(signal => speak(message(config.vision ? 'caseFirst' : 'noVision'), signal, { cue: true }));
     return;
   }
   requestApproval('upload', 'పత్రం పంపాలా? · Send a photo for analysis?',
-    'With your approval, the next photo will be sent to Gemini. Place the bill flat in good light, include all corners, and use a synthetic document.');
+    'With your approval, the next photo will be sent to Gemini. Place the bill flat in good light, include all corners, and use a synthetic document.',
+    { resumeVoice });
 }
 $('camera').onclick = offerPhoto;
 $('billSlot').onchange = () => { $('approve').disabled = !$('billPeriod').hidden && !$('billSlot').value; };
@@ -570,7 +585,9 @@ $('billSlot').onchange = () => { $('approve').disabled = !$('billPeriod').hidden
 function uploadPhoto(event) {
   const file = event.currentTarget.files[0];
   event.currentTarget.value = '';
-  if (!file || !session) return;
+  const selection = photoSelection;
+  photoSelection = null;
+  if (!file || !selection || selection.session !== session) return;
   run(async signal => {
     await sync;
     signal.throwIfAborted();
@@ -590,18 +607,25 @@ function uploadPhoto(event) {
     }
     if (result.approval) requestApproval('document', 'Review the extracted details',
       result.proposal.summary || Object.entries(result.proposal.bill || {}).map(([key,value]) => `${key}: ${value}`).join(' · '),
-      result.approval, !!result.proposal.bill);
+      { token: result.approval, slot: !!result.proposal.bill, resumeVoice: selection.resumeVoice });
     if (result.reply) lastReply = result;
     await speak(result.reply, signal, { version: result.version, lang: result.language });
   });
 }
-$('photo').onchange = uploadPhoto;
-$('photoCapture').onchange = uploadPhoto;
+for (const picker of [$('photo'), $('photoCapture')]) {
+  picker.onchange = uploadPhoto;
+  picker.addEventListener('cancel', () => { photoSelection = null; });
+}
+function choosePhoto(picker, selection) {
+  photoSelection = { session, resumeVoice: selection.resumeVoice };
+  picker.click();
+}
 $('takePhoto').onclick = () => {
   if (approval?.kind !== 'upload') return;
+  const selected = approval;
   approval = null;
   $('approval').close();
-  $('photoCapture').click();
+  choosePhoto($('photoCapture'), selected);
 };
 
 $('save').onclick = () => {
@@ -610,7 +634,7 @@ $('save').onclick = () => {
     const result = await mutate('save/request', {}, signal);
     requestApproval('save', 'ఈ పరికరంలో భద్రపరచాలా? · Save a copy on this device?',
       'This stores case facts, evidence and any draft in this browser. It does not store audio, photos or the conversation transcript.',
-      result.approval);
+      { token: result.approval });
   });
 };
 
@@ -619,12 +643,14 @@ $('approve').onclick = () => {
   approval = null;
   $('approval').close();
   if (!selected) return;
-  if (selected.kind === 'upload') return $('photo').click();
+  if (selected.kind === 'upload') return choosePhoto($('photo'), selected);
   run(async signal => {
     if (selected.kind === 'document') {
       const result = await mutate('document/approve', { approval: selected.token, slot: $('billSlot').value }, signal);
       if (result.reply) lastReply = result;
+      active = selected.resumeVoice && !document.hidden;
       await speak(result.reply || message('documentAdded'), signal, { version: result.version, lang: result.language });
+      if (active && !signal.aborted) await listen(signal);
     } else if (selected.kind === 'save') {
       const result = await mutate('save/approve', { approval: selected.token }, signal);
       localStorage.setItem(savedKey, JSON.stringify(result.saved));
@@ -642,14 +668,16 @@ function rejectApproval() {
 $('reject').onclick = rejectApproval;
 $('approval').addEventListener('cancel', rejectApproval);
 
-function demoButton(text) {
+function demoButton(te, hi, en) {
+  const currentLanguage = language();
+  const text = currentLanguage === 'te-IN' ? te : currentLanguage === 'hi-IN' ? hi : en;
   unlockAudio();
   stopWork();
   run(signal => doTurn(text, signal));
 }
-$('demoReview').onclick = () => demoButton('review demo submission');
-$('demoSend').onclick = () => demoButton('submit to demo service');
-$('demoRefuse').onclick = () => demoButton('cancel demo submission');
+$('demoReview').onclick = () => demoButton('డెమో అభ్యర్థనను సమీక్షించండి', 'डेमो शिकायत की समीक्षा करें', 'review demo submission');
+$('demoSend').onclick = () => demoButton('డెమో సేవకు పంపండి', 'डेमो सेवा में भेजें', 'submit to demo service');
+$('demoRefuse').onclick = () => demoButton('డెమోకు పంపవద్దు', 'डेमो में मत भेजें', 'cancel demo submission');
 $('demoLookup').onsubmit = event => {
   event.preventDefault();
   if (!session) {
@@ -687,6 +715,7 @@ async function closeSession() {
   session = null;
   cachedAudio = null;
   lookedUpReceipt = null;
+  photoSelection = null;
   $('demoLookupReference').value = '';
   $('demoLookupMessage').textContent = '';
   view = {};
