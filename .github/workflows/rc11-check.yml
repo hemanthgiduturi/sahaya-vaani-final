@@ -66,8 +66,14 @@ jobs:
       - name: Check key-free loopback startup
         run: |
           docker compose up -d --build
-          curl -fsS --retry 10 --retry-delay 1 --retry-connrefused http://127.0.0.1:8080/api/config | jq -e '.release == "RC11" and .vision == false and .sarvam == false and .contextual == false'
-          curl -fsS http://127.0.0.1:8080/ | grep -F 'id="guidedStart"'
-          echo "Compose verified key-free shell and provider flags"
+          for attempt in startup restart; do
+            if [ "$attempt" = restart ]; then docker compose restart; fi
+            curl -fsS --max-time 5 --retry 12 --retry-max-time 25 --retry-delay 1 --retry-all-errors -o "$RUNNER_TEMP/status.json" http://127.0.0.1:8080/api/config
+            jq -e '.release == "RC11" and .vision == false and .sarvam == false and .contextual == false' "$RUNNER_TEMP/status.json"
+            curl -fsS http://127.0.0.1:8080/ | grep -F 'id="guidedStart"'
+            echo "Compose verified key-free shell and provider flags on $attempt"
+          done
+      - if: failure()
+        run: docker compose logs --tail 10
       - if: always()
         run: docker compose down
