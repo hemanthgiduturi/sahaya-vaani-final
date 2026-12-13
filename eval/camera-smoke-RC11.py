@@ -225,6 +225,13 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], env=env) as
             click("cancelCamera")
             assert page.evaluate("tracksStopped()")
             print("PASS: unreadable sample stays manual")
+            click("camera")
+            click("guidedStart")
+            expect(el("snap")).to_be_enabled()
+            page.evaluate("window.dispatchEvent(new Event('pagehide'))")
+            expect(el("guided")).to_be_hidden()
+            assert page.evaluate("tracksStopped()") and len(uploads) == 4
+            print("PASS: pagehide during preview releases tracks with no image upload")
 
             for lang, marker in [("te-IN", "వెలుతురు"), ("hi-IN", "रोशनी")]:
                 with page.expect_response(lambda r: r.url.endswith("/api/session/language")):

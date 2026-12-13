@@ -1,6 +1,9 @@
 // Only these public, fixed instructions can use the optional cloud cue route.
 // No document fields, image measurements, recognition text or user-supplied speech.
 const prompts = {
+  sessionFailed: ['I couldn’t start. Check the connection and tap the large voice button to try again.',
+    'ప్రారంభం కాలేదు. కనెక్షన్ చూసి మళ్లీ పెద్ద బటన్ నొక్కండి.',
+    'शुरू नहीं हुआ। कनेक्शन जाँचें और फिर बड़ा बटन दबाएँ।'],
   choices: [
     'Use a sample page. Tap Start guided camera for local help. It can take a steady photo. You decide whether to send it. Choosing a file or phone camera sends that photo to Gemini.',
     'నమూనా పత్రం వాడండి. సూచనలతో కెమెరా ప్రారంభించండి. ఫోన్ స్థిరంగా ఉంటే ఫోటో తీస్తుంది. దాన్ని పంపాలో మీరే ఎంచుకోండి. ఫైలు లేదా ఫోన్ కెమెరాను ఎంచుకుంటే ఆ ఫోటో జెమినీకి వెళ్తుంది.',
@@ -36,9 +39,9 @@ const prompts = {
   timeout: ['Camera stopped. Tap Start guided camera to try again or choose an image.',
     'కెమెరా ఆగింది. మళ్లీ కెమెరా ప్రారంభించండి లేదా ఫోటో ఎంచుకోండి.',
     'कैमरा बंद हुआ। फिर से निर्देशों वाला कैमरा शुरू करें या फ़ोटो चुनें।'],
-  retry: ['Your confirmed details are unchanged. Tap Try another photo or the large voice button to continue.',
-    'మీరు నిర్ధారించిన వివరాలు మారలేదు. మరో ఫోటో ప్రయత్నించండి లేదా మాట్లాడడానికి పెద్ద బటన్ నొక్కండి.',
-    'आपकी पक्की जानकारी नहीं बदली। दूसरी फ़ोटो आज़माएँ या बोलने के लिए बड़ा बटन दबाएँ।'],
+  retry: ['I couldn’t finish reading that image. Your confirmed details are unchanged. Tap Try another photo or the large voice button to continue.',
+    'ఫోటో చదవలేకపోయాను. మీరు నిర్ధారించిన వివరాలు మారలేదు. మరో ఫోటో ప్రయత్నించండి లేదా మాట్లాడడానికి పెద్ద బటన్ నొక్కండి.',
+    'फ़ोटो पढ़ नहीं पाया। आपकी पक्की जानकारी नहीं बदली। दूसरी फ़ोटो आज़माएँ या बोलने के लिए बड़ा बटन दबाएँ।'],
   voiceBill: ['If correct, tap Confirm by voice and say confirm the previous bill, or confirm the current bill. Otherwise cancel.',
     'సరిగా ఉంటే మాట్లాడి నిర్ధారించండి నొక్కి, గత నెల బిల్లు అని నిర్ధారించండి లేదా ఈ నెల బిల్లు అని నిర్ధారించండి అనండి. లేదంటే రద్దు చేయండి.',
     'सही हो तो बोलकर पुष्टि करें दबाएँ और कहें, पिछला बिल की पुष्टि करें या इस महीने का बिल की पुष्टि करें। वरना रद्द करें।'],
@@ -66,9 +69,9 @@ const prompts = {
   failedDemo: ['I couldn’t check the demo service right now. Try again in a moment.',
     'ఇప్పుడు డెమో స్థితి చూడలేకపోయాను. కాసేపటికి ప్రయత్నించండి.',
     'अभी डेमो की स्थिति नहीं मिली। थोड़ी देर में फिर कोशिश करें।'],
-  save: ['Save a case summary in this browser? Anyone using this browser could see it. Photos and audio are left out. Choose Confirm or Cancel.',
-    'ఈ బ్రౌజర్‌లో కేసు వివరాలు ఉంచాలా? ఈ బ్రౌజర్ వాడేవారు చూడగలరు. ఫోటోలు, ఆడియో ఉంచం. నిర్ధారించండి లేదా రద్దు చేయండి.',
-    'इस ब्राउज़र में मामले का सार सहेजें? इसे इस्तेमाल करने वाला कोई भी देख सकता है। फ़ोटो और आवाज़ नहीं सहेजेंगे। पुष्टि करें या रद्द करें।'],
+  save: ['Save a summary here? This replaces any earlier copy. Others using this browser could see it. Photos and audio stay out. Choose Confirm or Cancel.',
+    'ఇక్కడ కేసు వివరాలు ఉంచాలా? పాత కాపీ స్థానంలో ఇది ఉంటుంది. ఈ బ్రౌజర్ వాడేవారు చూడగలరు. ఫోటోలు, ఆడియో ఉంచం. నిర్ధారించండి లేదా రద్దు చేయండి.',
+    'मामले का सार यहाँ सहेजें? यह पुरानी प्रति की जगह लेगा। ब्राउज़र इस्तेमाल करने वाला कोई भी इसे देख सकता है। फ़ोटो और आवाज़ नहीं सहेजेंगे। पुष्टि करें या रद्द करें।'],
   resume: ['Bring the saved pension details into this session? Earlier approvals stay inactive. Choose Confirm or Cancel.',
     'భద్రపరచిన పెన్షన్ వివరాలు ఈ సెషన్‌లోకి తీసుకురావాలా? పాత అనుమతులు పనిచేయవు. నిర్ధారించండి లేదా రద్దు చేయండి.',
     'सहेजी गई पेंशन की जानकारी इस सत्र में लाएँ? पुरानी अनुमतियाँ लागू नहीं होंगी। पुष्टि करें या रद्द करें।'],

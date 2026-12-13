@@ -37,6 +37,7 @@ let inputProvider = '—';
 let savedView = null;
 let approval = null;
 let photoSelection = null;
+let resumeAfterRetry = false;
 let refreshAfterNetwork = false;
 let cachedAudio = null;
 let lookedUpReceipt = null;
@@ -355,7 +356,10 @@ function beginWork() {
 
 function stopWork({ keepActive = false } = {}) {
   hush();
-  if (!keepActive) active = false;
+  if (!keepActive) {
+    if (active) resumeAfterRetry = false;
+    active = false;
+  }
   const id = session;
   const cancelSequence = pendingSequence;
   current?.abort();
@@ -557,6 +561,7 @@ const commands = {
 async function doTurn(text, signal, { trace, speechEnd } = {}) {
   const command = normalizeSpeech(text);
   if (commands.stop.test(command)) {
+    resumeAfterRetry = false;
     active = false;
     status('paused', 'paused');
     return;
@@ -717,7 +722,7 @@ const buttonStart = mode => async () => {
   const choices = ['allowCloud', 'allowBrowser', 'allowText'].map($);
   choices.forEach(button => { button.disabled = true; });
   try { await begin(mode); }
-  catch { $('consent').close(); status('paused', 'retry'); }
+  catch { $('consent').close(); status('paused', 'retry'); guide('sessionFailed'); }
   finally {
     choices.forEach(button => { button.disabled = false; });
     starting = false;
@@ -730,7 +735,7 @@ $('allowText').onclick = buttonStart('text');
 $('decline').onclick = () => { hush(); $('consent').close(); };
 $('orb').onclick = () => active && document.body.dataset.state === 'listening' ? stopWork() : resume();
 $('pause').onclick = () => active ? stopWork() : resume();
-$('close').onclick = () => stopWork();
+$('close').onclick = () => { resumeAfterRetry = false; stopWork(); };
 $('handle').onclick = () => { stopWork(); open($('drawer')); };
 $('hide').onclick = () => $('drawer').close();
 
@@ -768,7 +773,7 @@ const monetaryDocumentFields = new Set(['amount', 'energyCharge', 'fixedCharge',
 function requestApproval(kind, label, details, { token = null, slot = false, resumeVoice = false } = {}) {
   approval = { kind, token, resumeVoice };
   $('approvalTitle').textContent = t(label);
-  $('approvalDetails').textContent = t(details);
+  $('approvalDetails').textContent = t(details) + (kind === 'save' ? ' ' + t('Your saved copy replaces any earlier one in this browser.') : '');
   $('billPeriod').hidden = !slot;
   $('billSlot').value = '';
   $('approve').textContent = t(kind === 'upload' ? 'Choose and send an image' : 'Confirm');
@@ -803,7 +808,7 @@ const guided = cameraDialog({
   cancelled: () => guide('cancelled')
 });
 $('camera').onclick = () => { unlockAudio(); offerPhoto(); };
-$('retryPhoto').onclick = () => offerPhoto(active || canHear());
+$('retryPhoto').onclick = () => offerPhoto(active || resumeAfterRetry);
 $('guidedStart').onclick = () => {
   if (approval?.kind !== 'upload') return;
   unlockAudio();
@@ -830,6 +835,7 @@ function uploadPhoto(event) {
 
 function sendPhoto(file, selection) {
   if (!file || !selection || selection.session !== session || selection.version !== view.version) return;
+  resumeAfterRetry = selection.resumeVoice;
   $('retryPhoto').hidden = true;
   status('processing', 'thinking');
   run(async signal => {
@@ -1038,6 +1044,7 @@ function checkSavedStatus() {
     if (reference) {
       try {
         const { receipt } = await api('demo/status', { reference }, { signal });
+        signal.throwIfAborted();
         if (receipt?.reference === reference && receipt.mode === 'DEMO' && receipt.status === 'RECEIVED_IN_DEMO') {
           lookedUpReceipt = receipt;
           cue = 'foundDemo';
@@ -1106,7 +1113,8 @@ $('resumeSavedPension').onclick = () => {
         { token: result.approval });
     } catch (error) {
       if (signal.aborted) throw error;
-      $('reply').textContent = t(error.status === 400 ? 'This saved copy cannot be opened by this installation.' : 'Could not resume this case. Try again.');
+      const feedback = t(error.status === 400 ? 'This saved copy cannot be opened by this installation.' : 'Could not resume this case. Try again.');
+      await speak(feedback, signal, { cue: true });
     }
   });
 };
@@ -1122,6 +1130,7 @@ async function closeSession() {
   guided.close();
   cueAudio.clear();
   $('retryPhoto').hidden = true;
+  resumeAfterRetry = false;
   $('demoLookupReference').value = '';
   $('demoLookupMessage').textContent = '';
   view = {};

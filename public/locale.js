@@ -14,7 +14,7 @@ const copy = {
   'Hear instructions again': ['సూచనలు మళ్లీ వినండి', 'निर्देश फिर सुनें'],
   'Photo ready for your decision': ['మీ అనుమతి కోసం ఫోటో సిద్ధంగా ఉంది', 'फ़ोटो आपके निर्णय के लिए तैयार है'],
   'Add a sample page': ['నమూనా పత్రం జోడించండి', 'नमूने का पन्ना जोड़ें'],
-  'Tap the large voice button to continue.': ['కొనసాగడానికి పెద్ద బటన్ నొక్కండి.', 'आगे बढ़ने के लिए बड़ा बटन दबाएँ।'],
+  'Your saved copy replaces any earlier one in this browser.': ['ఈ బ్రౌజర్‌లో పాత కాపీ ఉంటే దాని స్థానంలో ఈ కాపీ ఉంటుంది.', 'इस ब्राउज़र में पहले से सहेजी प्रति की जगह यह प्रति रहेगी।'],
   'Sahaya Vaani': ['సహాయ వాణి', 'सहाय वाणी'],
   'Independent civic assistant': ['స్వతంత్ర పౌర సహాయకం', 'स्वतंत्र नागरिक सहायक'],
   'Language': ['భాష', 'भाषा'],

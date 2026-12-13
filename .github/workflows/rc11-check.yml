@@ -4,10 +4,14 @@ on:
     branches: [round3-development]
     paths:
       - '.github/workflows/rc11-check.yml'
-      - 'rc11*.test.mjs'
-      - 'public/guided-camera.js'
-      - 'public/app.js'
-      - 'eval/camera-smoke-RC11.py'
+      - 'public/*.js'
+      - 'public/index.html'
+      - 'eval/*-smoke-*.py'
+      - '*.mjs'
+      - 'docs/RC11*.md'
+      - 'package*.json'
+      - 'Dockerfile'
+      - 'compose.yaml'
 permissions:
   contents: read
 jobs:
@@ -33,7 +37,7 @@ jobs:
           python -m pip install --disable-pip-version-check playwright==1.54.0
           export CHROMIUM="$(command -v google-chrome)"
           for script in browser-smoke-RC6 voice-smoke-RC7 electricity-smoke-RC8 pension-smoke-RC9 language-smoke-RC10 camera-smoke-RC11; do
-            if test -f "eval/$script.py"; then python "eval/$script.py"; fi
+            python "eval/$script.py"
           done
   windows:
     runs-on: windows-latest
@@ -52,3 +56,18 @@ jobs:
         run: node eval/check-demo-storage.mjs
       - working-directory: 'RC11 with spaces'
         run: npm.cmd test
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check key-free loopback startup
+        run: |
+          docker compose up -d --build
+          curl -fsS --retry 10 --retry-delay 1 --retry-connrefused http://127.0.0.1:8080/api/config | jq -e '.release == "RC11" and .vision == false and .sarvam == false and .contextual == false'
+          curl -fsS http://127.0.0.1:8080/ | grep -F 'id="guidedStart"'
+          echo "Compose verified key-free shell and provider flags"
+      - if: always()
+        run: docker compose down
