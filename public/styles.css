@@ -37,3 +37,11 @@ select:focus-visible { outline: 3px solid #13274b; outline-offset: 3px; }
   color: #13274b; background: #fff; border: 1px solid #17456d;
 }
 #demoProblem { padding: .5rem; border: 1px solid #97621b; border-radius: .45rem; overflow-wrap: anywhere; }
+
+#homeReceipt { max-width: 100%; padding: .65rem 1rem; border: 2px solid #12594b; border-radius: .6rem; background: #fff; }
+#homeReceipt strong, #homeReference { display: block; color: #12594b; }
+#homeReference { overflow-wrap: anywhere; margin-top: .4rem; user-select: all; }
+@media (max-height: 880px) {
+  #home:has(#startBillCamera:not([hidden]), #homeReceipt:not([hidden])) { gap: 12px; padding-top: 12px; }
+  #home:has(#startBillCamera:not([hidden]), #homeReceipt:not([hidden])) #orb { width: 120px; height: 120px; padding: 22px; margin-top: 28px; margin-bottom: 6px; }
+}

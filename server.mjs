@@ -57,7 +57,7 @@ export function createApp({
 } = {}) {
   const app = express();
   const gemini = geminiSettings(env, 'vision');
-  const configuration = { contextual: !!model, sarvam: !!env.SARVAM_API_KEY, vision: !!gemini.key, release: 'RC11' };
+  const configuration = { contextual: !!model, sarvam: !!env.SARVAM_API_KEY, vision: !!gemini.key, release: 'RC12' };
   let activeUploads = 0;
   let activeProviderCalls = 0;
 
@@ -401,7 +401,7 @@ export function start(env = process.env) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('Invalid port');
   const keyed = !!(env.SARVAM_API_KEY || env.GEMINI_API_KEY);
   if (keyed && !['localhost', '127.0.0.1', '::1'].includes(host)) {
-    throw Error('RC11 keyed testing requires loopback');
+    throw Error('RC12 keyed testing requires loopback');
   }
   const dataDirectory = resolve(env.SAHAYA_DEMO_DIR || './.sahaya-vaani-data');
   const demoStore = createDemoStore(dataDirectory);
@@ -412,7 +412,7 @@ export function start(env = process.env) {
       '). Set SAHAYA_DEMO_DIR to a writable folder in your private user folder.');
   }
   return createApp({ env, demoStore, resumeKey })
-    .listen(port, host, () => console.log(`Sahaya Vaani RC11 ready on ${host}:${port}`));
+    .listen(port, host, () => console.log(`Sahaya Vaani RC12 ready on ${host}:${port}`));
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) start();

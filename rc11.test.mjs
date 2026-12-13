@@ -158,7 +158,7 @@ test('app shell and camera modules are available from the platform filesystem', 
   await once(server, 'listening');
   t.after(() => new Promise(resolve => server.close(resolve)));
   for (const [path, expected] of [['/', 'guidedStart'], ['/guided-camera.js', 'measureFrame'], ['/camera-dialog.js', 'cameraDialog'],
-    ['/guide-copy.js', 'guideCopy'], ['/sw.js', 'sv4-shell-11']]) {
+    ['/guide-copy.js', 'guideCopy'], ['/sw.js', 'sv4-shell-12']]) {
     const result = await fetch('http://127.0.0.1:' + server.address().port + path);
     assert.equal(result.status, 200);
     assert.ok((await result.text()).includes(expected));

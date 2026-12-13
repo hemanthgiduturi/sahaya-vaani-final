@@ -75,3 +75,7 @@ See the [English walkthrough](RC10_ENGLISH_DEMO.md) and [Galaxy A15 acceptance](
 The founder authorized incremental finale work after the original freeze. RC10 remains available at `5942cb32ce67d6f946d11d6f263fa5d4a76fd096`. Android storage results reported by the founder apply to RC9 and RC10. RC11 adds local guided capture and optional spoken hints across both journeys, separately approved image transfer and review, a saved DEMO lookup shortcut, pension mismatch guidance and Windows compatibility. No new government procedure or official submission was added.
 
 See [installation](RC11_INSTALL.md), [mentor answers and the live checklist](RC11_FINALE.md), [architecture](RC11_ARCHITECTURE.md) and [test evidence](RC11_VALIDATION.md). RC11 still requires real device, provider, accessibility and demonstration acceptance.
+
+## RC12 acceptance candidate | 13 December 2026
+
+The founder requested a final reliability gate on the private development branch. Roll back to RC11 at 296e3e5bcc7c78f9c28851dace62ad6845b08b07. Electricity now uses bounded bill context, targeted findings, spoken conflict reconciliation and a one-tap guided preview. DEMO review and acknowledgements stay tied to a case revision. Pension remains in the full regression gate. See the [rehearsal and scorecard](RC12_GATE.md) and [isolated installation](RC12_INSTALL.md). G1, G2 and G3 remain open for real handset evidence.

@@ -132,6 +132,11 @@ export function compareEvidence(state, baseline) {
   if (state.reportedProvider && [previous.provider, current.provider].some(code => code && code !== state.reportedProvider)) {
     if (!mismatches.includes('provider')) mismatches.push('provider');
   }
+  // Compare only like identifiers. A masked suffix cannot be compared to a full demo serial.
+  if (previous.meterRef && current.meterRef && previous.meterRef !== current.meterRef &&
+      previous.meterRef.startsWith('LAST4-') === current.meterRef.startsWith('LAST4-')) {
+    mismatches.push('meter_identity');
+  }
   const overlappingSlots = previous.periodEnd && current.periodStart && previous.periodEnd > current.periodStart;
   if (overlappingSlots) mismatches.push('billing_period');
   if (earlierPeriod.invalid || laterPeriod.invalid || overlappingSlots) issues.push('check_period');

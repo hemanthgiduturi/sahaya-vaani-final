@@ -140,7 +140,11 @@ function render() {
   $('pause').setAttribute('aria-label', t(active ? 'Pause voice' : 'Resume voice'));
   $('network').textContent = t(navigator.onLine ? 'Online' : 'Offline');
   const caseName = t(view.workflow === 'electricity' ? 'Electricity billing' : view.workflow === 'pension' ? 'Stopped pension' : 'No active case');
-  $('route').textContent = view.draft ? caseName + ' · ' + t('Prepared · Not submitted') : caseName;
+  const currentReceipt = view.demoReceipt && view.receiptRevision === view.revision;
+  $('homeReceipt').hidden = !currentReceipt;
+  $('homeReference').textContent = currentReceipt ? view.demoReceipt.reference : '';
+  $('route').textContent = currentReceipt
+    ? caseName + ' · ' + t('Received by the demo service. No official submission.') : view.draft ? caseName + ' · ' + t('Prepared · Not submitted') : caseName;
   $('mode').textContent = t(currentMode === 'contextual' ? 'Contextual model · civic guidance checked by the application'
     : conversationIssue === 'provider_overloaded' ? 'The conversation service is busy. Limited assistance is active.'
       : 'Limited assistance · live contextual model inactive for this turn');
@@ -150,6 +154,9 @@ function render() {
   $('auditionPlay').disabled = voiceMode !== 'cloud' || !session || !config.sarvam || !$('auditionVoice').value;
   $('auditionUse').hidden = $('auditionLanguage').value !== 'en-IN';
   $('auditionUse').disabled = $('auditionPlay').disabled;
+  const photos = view.billEvidence || {};
+  $('startBillCamera').hidden = !session || savedView || !config.vision || view.workflow !== 'electricity' ||
+    Boolean(photos.previous && photos.current && !view.analysis?.mismatches?.length);
   $('print').disabled = !view.draft;
   $('save').disabled = !view.workflow;
   $('restore').disabled = !readSaved();
@@ -191,7 +198,8 @@ function renderCase() {
       row(title, currency ? currency + value : valueText(value));
     }
   }
-  if (snapshot.assessment?.amountDelta != null) {
+  if (snapshot.assessment?.amountDelta != null &&
+      !snapshot.analysis?.mismatches.some(key => ['meter_identity','provider','billing_period'].includes(key))) {
     const delta = snapshot.assessment.amountDelta;
     const photoAmountConflict = snapshot.assessment.conflicts.some(key => key.endsWith('Amount'));
     row(photoAmountConflict ? 'Bill difference from confirmed photos' : 'Bill difference',
@@ -211,7 +219,7 @@ function renderCase() {
     if (bill.energyCharge != null) row(t(label) + ' · ' + t('Energy charges'), '₹' + bill.energyCharge);
   }
   if (snapshot.analysis?.mismatches.length) {
-    const labels = { provider: 'Provider names', billing_period: 'Bill dates or photo order' };
+    const labels = { provider: 'Provider names', billing_period: 'Bill dates or photo order', meter_identity: 'Meter reference' };
     row('Resolve before review', snapshot.analysis.mismatches.map(key => t(caseLabels[key] || labels[key] || key)).join(', '));
   }
   if (snapshot.meterEvidence) {
@@ -807,6 +815,16 @@ const guided = cameraDialog({
   fallback: (reason, selection) => offerPhoto(selection.resumeVoice, reason),
   cancelled: () => guide('cancelled')
 });
+// Explicit local-preview shortcut. The guided dialog still requires a separate
+// send, and a separate server-bound review of the extracted values.
+$('startBillCamera').onclick = () => {
+  if (!session || !config.vision || view.workflow !== 'electricity' || savedView || approval ||
+      $('guided').open || pendingSequence !== null) return;
+  unlockAudio();
+  const selected = { session, version: view.version, resumeVoice: active || resumeAfterRetry, guided: true };
+  stopWork();
+  guided.start(selected);
+};
 $('camera').onclick = () => { unlockAudio(); offerPhoto(); };
 $('retryPhoto').onclick = () => offerPhoto(active || resumeAfterRetry);
 $('guidedStart').onclick = () => {
@@ -1193,11 +1211,11 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) stopW
 
 $('clearTiming').onclick = () => { diagnostics.clear(); renderDiagnostics(); };
 $('exportTiming').onclick = () => {
-  const bytes = new Blob([JSON.stringify({ release: 'RC11', ...diagnostics.report() }, null, 2)], { type: 'application/json' });
+  const bytes = new Blob([JSON.stringify({ release: 'RC12', ...diagnostics.report() }, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(bytes);
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'Sahaya_Vaani_RC11_voice_timings.json';
+  link.download = 'Sahaya_Vaani_RC12_voice_timings.json';
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };

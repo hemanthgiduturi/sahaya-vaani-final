@@ -40,6 +40,27 @@ function fieldFor(before, after) {
   return (previousLabel ? 'previous' : 'current') + kind;
 }
 
+// Only bind both amounts when the transcript supplies the ordering and the measure.
+// Dates, readings, usual estimates, payments and other charges are not bill totals.
+function pairedAmounts(text, numbers) {
+  if (numbers.length !== 2 || usual.test(text) || paymentReport.test(text) ||
+      kinds.some(([, pattern]) => pattern.test(text)) ||
+      /\b(?:meter|readings?|tariff|paid|discount|rate|percent|balance)\b|[%/]/u.test(text)) return null;
+  const [first, second] = numbers;
+  const lead = text.slice(0, first.start);
+  const between = text.slice(first.end, second.start);
+  const end = text.slice(second.end);
+  const fromTo = /\bbill\b.*\bfrom\s*(?:₹|rs\.?)?\s*$/u.test(lead) &&
+    /^\s*(?:rupees?)?\s*to\s*(?:₹|rs\.?)?\s*$/u.test(between) && !current.test(lead);
+  const postLabels = !previous.test(lead) && !current.test(lead) && previous.test(between) &&
+    !current.test(between) && current.test(end) && !previous.test(end);
+  if (!fromTo && !postLabels) return null;
+  return numbers.map((span, index) => ({
+    ...span, field: index ? 'currentAmount' : 'previousAmount', currency: money.test(
+      text.slice(Math.max(0,span.start-2),span.start) + text.slice(span.end,span.end+8))
+  }));
+}
+
 function bindings(text, numbers) {
   return numbers.map((number, index) => {
     const before = text.slice(numbers[index - 1]?.end || 0, number.start).split(/[;.!?।]/u).at(-1);
@@ -66,17 +87,19 @@ function absolute(entry, span, old, afterClarification) {
 export function reviewBillUpdates({ input, state, proposals, pending, intake, mode, allowImplicit }) {
   const { text, numbers } = spokenNumbers(input);
   if (hypothetical.test(text)) return { updates: [] };
-  const values = bindings(text, numbers);
+  const pair = pairedAmounts(text, numbers);
+  const values = pair ?? bindings(text, numbers);
   const proposed = proposals.filter(entry => billingFields.includes(entry.field) || entry.field === 'usualAmount');
   if (sameAmount.test(text) && intake === 'previousAmount' && state.usualAmount != null) {
     return { updates: [{ field: intake, value: String(state.usualAmount) }], corrected: intake };
   }
-  if (!numbers.length && !correction.test(text)) {
+  if (!numbers.length && (!correction.test(text) || proposed.some(entry => entry.value === 'unknown'))) {
     return { updates: proposed.filter(entry => entry.value === 'unknown') };
   }
 
-  const negated = values.find(span => negative.test(text.slice(span.end)) ||
-    /(?:\bnot|नहीं)\s*$/u.test(text.slice(0,span.start)));
+  // English "X, not Y" negates Y. Telugu/Hindi may put the negation after X.
+  const negated = values.find(span => /\bnot\s*(?:₹|rs\.?)?\s*$/u.test(text.slice(0,span.start))) ??
+    values.find(span => negative.test(text.slice(span.end)) || /नहीं\s*$/u.test(text.slice(0,span.start)));
   const oldFields = negated ? billingFields.filter(field => stored(state, field) === negated.value) : [];
   const named = [...new Set(values.map(span => span.field).filter(Boolean))];
   const candidate = proposed.length === 1 ? proposed[0].field : null;
@@ -85,6 +108,14 @@ export function reviewBillUpdates({ input, state, proposals, pending, intake, mo
   const target = named.length === 1 ? named[0] : oldFields.length === 1 ? oldFields[0] : named.length ? null : focused;
   const clarify = (field = target ?? (oldFields.length || named.length > 1 ? null : candidate)) => ({ updates: [], clarify: true, field });
   if (alternatives.test(text) && values.length) return clarify();
+  if (pair && !isCorrection) {
+    const updates = pair.map(({ field, value }) => ({ field, value: String(value) }));
+    if (updates.some((entry,i) => !absolute(entry, pair[i], stored(state, entry.field), false)) ||
+        (mode === 'contextual' && proposed.some(p => !updates.some(u => u.field === p.field && Number(u.value) === Number(p.value))))) {
+      return clarify();
+    }
+    return { updates };
+  }
   if (isCorrection) {
     const replacements = values.filter(span => span !== negated);
     if (!target || replacements.length !== 1 || (negated && named.length && oldFields.length &&
@@ -120,7 +151,9 @@ export function reviewBillUpdates({ input, state, proposals, pending, intake, mo
       const field = span.field;
       if (!field || updates.some(entry => entry.field === field)) continue;
       if (values.some(other => other !== span && other.field === field && other.value !== span.value)) return clarify(field);
-      updates.push({ field, value: String(span.value) });
+      const entry = { field, value: String(span.value) };
+      if (!absolute(entry, span, stored(state, field), false)) return clarify(field);
+      updates.push(entry);
     }
   }
   return { updates, corrected: updates.length === 1 && stored(state, updates[0].field) != null ? updates[0].field : null };

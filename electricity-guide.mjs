@@ -50,6 +50,12 @@ function guidance(topic, analysis, language) {
   switch (topic) {
     case 'payment_review': {
       const { reportedPayment: paid, printedPaymentCredit: credit } = analysis;
+      if (paid == null) {
+        text = pick(language, 'రెండుసార్లు ఛార్జీ వేశారో నిర్ధారించలేను. రసీదులో తేదీ, మొత్తం చెప్పి బకాయికి చెల్లింపు జమైందో సంస్థను అడగండి.',
+          'दो बार शुल्क लगा या नहीं, इसकी पुष्टि नहीं है। रसीद की तारीख और रकम से कंपनी से भुगतान का मिलान कराएँ।',
+          'I can’t confirm a double charge. Ask the provider to match the amount and date on your receipt to the credit on your account.');
+        break;
+      }
       text = credit == null ? pick(language,
         `మీరు ${paid} రూపాయలు చెల్లించానన్నారు. అది జమైందో బిల్లు చూసి చెప్పలేను. రసీదు దగ్గర పెట్టుకుని సంస్థను అడగండి.`,
         `आपने ${paid} रुपये दिए बताए। बिल से जमा की पुष्टि नहीं हो रही। रसीद लेकर कंपनी से पूछें।`,
@@ -138,16 +144,92 @@ function guidance(topic, analysis, language) {
   return { text, records };
 }
 
+function explainMismatch(state, baseline, analysis, language) {
+  const key = analysis.mismatches[0];
+  if (key === 'meter_identity') return pick(language,
+    'మీటర్ గుర్తింపులు వేరు. ఒకే కనెక్షన్ బిల్లులు చూపించండి. మీటర్ మారితే సంస్థను రీడింగులు సరిచూడమని అడగండి.',
+    'मीटर के नंबर अलग हैं। एक ही कनेक्शन के बिल दिखाएँ। मीटर बदला हो तो कंपनी से रीडिंग की जाँच कराएँ।',
+    'The meter references differ. Show two bills for the same connection. If the meter changed, ask the provider to verify the readings.');
+  if (key === 'billing_period') return pick(language,
+    'బిల్లుల తేదీలు కలుస్తున్నాయి. గత బిల్లు, ఈ బిల్లు సరైన క్రమంలో మళ్లీ చూపించండి.',
+    'दोनों बिलों की तारीखें एक दूसरे पर आ रही हैं। पहले पिछला और फिर मौजूदा बिल दिखाएँ।',
+    'The billing periods overlap. Please check which bill came first and show the correct pair.');
+  if (key === 'provider') return pick(language,
+    'విద్యుత్ సంస్థ పేర్లు వేరుగా ఉన్నాయి. రెండూ ఒకే కనెక్షన్ బిల్లులో కాదో చూద్దాం.',
+    'कंपनी के नाम अलग हैं। जाँच लें कि दोनों बिल एक ही कनेक्शन के हैं।',
+    'The providers differ. Please check that both bills are for the same connection.');
+  const reported = state.fields[key], read = baseline.values[key];
+  const previous = key.startsWith('previous');
+  const unit = key.endsWith('Units') ? ['యూనిట్లు', 'यूनिट', 'units'] :
+    key.endsWith('Days') ? ['రోజులు', 'दिन', 'days'] : ['రూపాయలు','रुपये','rupees'];
+  const name = key.endsWith('Arrears') ? labels.arrears : key.endsWith('OtherCharges') ? labels.other :
+    previous ? ['గత బిల్లు','पिछला बिल','previous bill'] : ['ఈ బిల్లు','मौजूदा बिल','current bill'];
+  return pick(language,
+    `${name[0]} గురించి మీరు ${reported} ${unit[0]} అన్నారు. ఫోటోలో ${read} ${unit[0]} ఉంది. సరైన సంఖ్య చెప్పండి లేదా మళ్లీ ఫోటో చూపించండి.`,
+    `${name[1]} के लिए आपने ${reported} ${unit[1]} बताए। फ़ोटो में ${read} ${unit[1]} हैं। सही संख्या बताइए या फिर से फ़ोटो दिखाइए।`,
+    `Your report and the document differ. For the ${name[2]}, you said ${reported} ${unit[2]}. The photo shows ${read} ${unit[2]}. Tell me the correct figure or show the bill again.`);
+}
+
+function usageLine(baseline, lang) {
+  const { unitDelta, values: { previousUnits: a, currentUnits: b } } = baseline;
+  if (unitDelta == null) return pick(lang, 'వాడకం పోల్చడానికి రెండు బిల్లుల యూనిట్లు కావాలి.',
+    'खपत मिलाने के लिए दोनों बिलों की यूनिट चाहिए।', 'I need the units from both bills to compare usage.');
+  if (unitDelta === 0) return pick(lang, `రెండింటిలోనూ ${a} యూనిట్లు ఉన్నాయి.`,
+    `दोनों बिलों में ${a} यूनिट हैं।`, `Both bills show ${a} units.`);
+  const n = Math.abs(unitDelta);
+  return pick(lang,
+    `గతసారి ${a}, ఇప్పుడు ${b} యూనిట్లు. అంటే ${n} యూనిట్లు ${unitDelta > 0 ? 'ఎక్కువ' : 'తక్కువ'}.`,
+    `पहले ${a}, अब ${b} यूनिट हैं। यानी ${n} यूनिट ${unitDelta > 0 ? 'ज़्यादा' : 'कम'}।`,
+    `Billed usage went from ${a} to ${b} units. That’s ${n} ${unitDelta > 0 ? 'more' : 'fewer'} units.`);
+}
+
+function billDetail(topic, baseline, analysis, lang) {
+  const { previousDays: a, currentDays: b } = analysis;
+  const due = baseline.values.currentArrears;
+  if (topic === 'usage') return usageLine(baseline, lang);
+  if (topic === 'period') {
+    if (analysis.issues.includes('check_period') || a == null || b == null) return pick(lang,
+      'రెండు బిల్లుల మొదటి, చివరి తేదీలు స్పష్టంగా లేవు. వాటిని సరిచూద్దాం.',
+      'अवधि की पुष्टि नहीं हुई। दोनों बिलों की पहली और आखिरी तारीख जाँचें।',
+      'I can’t confirm the periods. Check the start and end dates on both bills.');
+    return pick(lang, `గత బిల్లు ${a} రోజులకు, ఈ బిల్లు ${b} రోజులకు వచ్చింది.`,
+      `पिछला बिल ${a} दिन का था और यह ${b} दिन का है।`,
+      `The previous bill covered ${a} days and this one covers ${b}. The period is ${b > a ? 'longer' : b < a ? 'shorter' : 'the same length'}.`);
+  }
+  if (topic === 'arrears') {
+    const explanation = pick(lang, 'బకాయి అంటే పాత బిల్లులో ఇంకా చెల్లించాల్సినట్లు చూపిన మొత్తం.',
+      'बकाया यानी पुरानी रकम जो अभी भी देय दिखाई गई है।', 'Arrears are an older balance still shown as due.');
+    if (due == null) return explanation + ' ' + pick(lang, 'ఈ బిల్లులో బకాయి ఎంతో తెలియదు.',
+      'इस बिल का बकाया स्पष्ट नहीं है।', 'I don’t have a confirmed figure for this bill.');
+    return explanation + ' ' + pick(lang, `ఈసారి ${due} రూపాయలు.`,
+      `इस बार ${due} रुपये हैं।`, `This time it’s ₹${due}.`) + (due > 0 ? ' ' + pick(lang,
+      'అది ఏ నెలదో, చెల్లింపు జమైందో సంస్థను అడగండి.', 'कंपनी से पूछें यह किस महीने का है और भुगतान जमा हुआ या नहीं।',
+      'Ask which month it covers and whether your payment was credited.') : '');
+  }
+  if (topic === 'accuracy') return pick(lang,
+    'బిల్లు పెరిగినంత మాత్రాన తప్పు అని చెప్పలేం.', 'रकम बढ़ने से अपने आप ग़लती साबित नहीं होती।',
+    'An increase alone doesn’t prove a billing error.') + ' ' + guidance('next_steps', analysis, lang).text;
+  return null;
+}
+
 export function guideElectricity(topic, state, baseline, language) {
   const analysis = electricityAnalysis(state, baseline);
+  if (analysis.mismatches.length && ['cause','difference','billing_breakdown','meter_discrepancy','summary',
+    'usage','period','arrears','accuracy','next_steps'].includes(topic)) {
+    return { text: explainMismatch(state, baseline, analysis, language), records: [] };
+  }
+  if (topic === 'next_steps' && baseline.values.previousAmount == null && state.skipped.includes('previousAmount')) {
+    return { text: pick(language,
+      'పాత బిల్లు లేకపోయినా సమీక్ష కోరవచ్చు. ప్రస్తుత బిల్లులోని అధికారిక నంబరుకు ఫోన్ చేసి పాత బిల్లు కాపీ, రీడింగ్ వివరాలు అడగండి.',
+      'पिछला बिल न हो तब भी जाँच माँग सकते हैं। मौजूदा बिल पर दिए आधिकारिक नंबर से पुराने बिल की प्रति और मीटर रीडिंग माँगें।',
+      'You can still request a review. Use the contact on this bill to ask for a copy of the previous bill and a check of the readings.'), records: [] };
+  }
+  const detail = billDetail(topic, baseline, analysis, language);
+  if (detail) return { text: detail, records: [] };
   if (!['cause','difference','billing_breakdown','meter_discrepancy','summary'].includes(topic)) {
     return guidance(topic, analysis, language);
   }
   const findings = [];
-  if (analysis.mismatches.length) return { text: pick(language,
-    'మీరు చెప్పిన వివరాలు, బిల్లులో కనిపించిన వివరాలు సరిపోలడం లేదు. ముందు ఆ తేడా సరిచూద్దాం.',
-    'आपकी बात और दस्तावेज़ में फर्क है। पहले उसे जाँच लें।',
-    'Your report and the document differ. Let’s resolve that before preparing a complaint.'), records: [] };
   if (topic === 'meter_discrepancy' && analysis.meterComparison) {
     const result = analysis.meterComparison === 'possible_discrepancy' ? pick(language,
       'ఫోటో రీడింగ్ బిల్లు కంటే తక్కువగా ఉంది. తేడా ఉండొచ్చు.',
@@ -171,6 +253,12 @@ export function guideElectricity(topic, state, baseline, language) {
       `That’s ₹${amount} ${increased ? 'more' : 'less'} than the previous bill.`));
   }
   if (['cause', 'billing_breakdown', 'summary'].includes(topic)) {
+    if (baseline.unitDelta != null && !analysis.issues.length) {
+      const delta = baseline.unitDelta;
+      const usage = language === 'en-IN' && delta !== 0
+        ? `The bill shows ${Math.abs(delta)} ${delta > 0 ? 'more' : 'fewer'} units.` : usageLine(baseline, language);
+      findings.push(usage);
+    }
     const changes = Object.entries(analysis.components).filter(([, value]) => value != null && value !== 0);
     const details = changes.map(([key, value]) => {
       const label = pick(language, ...labels[key]);
@@ -181,7 +269,8 @@ export function guideElectricity(topic, state, baseline, language) {
     });
     if (details.length) {
       const list = new Intl.ListFormat(language, { style: 'long', type: 'conjunction' });
-      findings.push(list.format(details) + (language === 'hi-IN' ? '।' : '.'));
+      const lead = language === 'en-IN' ? 'On the bill, ' : '';
+      findings.push(lead + list.format(details) + (language === 'hi-IN' ? '।' : '.'));
     }
   }
   if (topic === 'meter_discrepancy' && !analysis.issues.some(issue => issue.endsWith('_reading_check'))) {
@@ -210,7 +299,7 @@ export function guideElectricity(topic, state, baseline, language) {
     findings.push(pick(language,
       'బిల్లులో కనిపించిన ఛార్జీల తేడాలు కలిపితే ఈ మొత్తం వస్తోంది. వర్తించే రేటు ఇంకా సరిచూడాలి.',
       'बिल पर दिए शुल्कों के बदलाव का जोड़ इस बढ़त से मिलता है। लागू दर की पुष्टि बाकी है।',
-      'The printed charge changes add up to the increase. The applicable rates still need verification.'));
+      'The changes add up. The rates still need verification.'));
   } else if (analysis.possible.length && topic !== 'meter_discrepancy') {
     const names = analysis.possible.slice(0,3).map(name => pick(language, ...labels[name])).join(', ');
     findings.push(pick(language, `బిల్లు మారడానికి ${names} కారణం అయి ఉండొచ్చు. అసలు కారణం ఇంకా నిర్ధారణ కాలేదు.`,
@@ -222,7 +311,7 @@ export function guideElectricity(topic, state, baseline, language) {
       'सिर्फ रकम देखकर वजह नहीं पता चलेगी। दोनों बिलों की खपत, दिन और बकाया देखें।',
       'The amount alone doesn’t tell us why. Compare the usage, billing days and arrears printed on both bills.'));
   }
-  return { text: findings.slice(0,topic === 'billing_breakdown' ? 4 : 3).join(' '), records: retrieveElectricity({
+  return { text: findings.slice(0,4).join(' '), records: retrieveElectricity({
     provider: analysis.provider, topics: topic === 'meter_discrepancy' ? [topic] : ['billing_breakdown']
   }) };
 }

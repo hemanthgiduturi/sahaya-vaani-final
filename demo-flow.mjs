@@ -3,7 +3,7 @@ import { demoFingerprint, demoIssue } from './demo-store.mjs';
 const commandPatterns = {
   review: /^(?:review demo submission|review the demo submission|డెమో అభ్యర్థనను సమీక్షించండి|डेमो शिकायत की समीक्षा करें)$/iu,
   submit: /^(?:submit to (?:the )?demo service|send to (?:the )?demo service|డెమో సేవకు పంపండి|डेमो सेवा में भेजें)$/iu,
-  refuse: /^(?:do not submit|don't submit|cancel demo submission|పంపవద్దు|డెమోకు పంపవద్దు|डेमो में मत भेजें)$/iu,
+  refuse: /^(?:(?:no[, ]+)?(?:please )?(?:do not|don['’]t|never) (?:submit|send|file)(?: it| anything| the complaint)?|cancel demo submission|मत भेजो|नहीं[, ]+मत भेजिए|వద్దు[, ]+పంపవద్దు|పంపవద్దు|డెమోకు పంపవద్దు|डेमो में मत भेजें)$/iu,
   status: /^(?:check demo status|demo status|డెమో స్థితి|डेमो स्थिति)$/iu
 };
 const holdMs = 5 * 60 * 1000;
@@ -16,7 +16,7 @@ export function demoIntent(text) {
 const messages = {
   needsDraft: ['ముందు బిల్లు వివరాలు నిర్ధారించి ముసాయిదా సిద్ధం చేయండి.',
     'पहले बिल की जानकारी जाँचकर मसौदा तैयार करें।', 'Confirm the bill details and prepare a draft first.'],
-  needsReview: ['డెమో అభ్యర్థనను ముందు సమీక్షించండి.', 'पहले डेमो शिकायत की समीक्षा करें।', 'Review the demo submission first.'],
+  needsReview: ['డెమో అభ్యర్థనను ముందు సమీక్షించండి.', 'पहले डेमो शिकायत की समीक्षा करें।', 'Review the demo submission first. Say “review demo submission”.'],
   refused: ['సరే. కొత్త డెమో అభ్యర్థన పంపలేదు.', 'ठीक है। नई डेमो शिकायत नहीं भेजी गई।', 'Okay. No new demo request was sent.'],
   demoReceived: ['డెమో సేవ అభ్యర్థనను స్వీకరించింది. డెమో రిఫరెన్స్ తెరపై ఉంది. ప్రభుత్వానికి ఏదీ పంపలేదు. తర్వాత చూడాలంటే “కేసు భద్రపరచండి” అనండి.',
     'डेमो सेवा में शिकायत दर्ज हुई। डेमो नंबर स्क्रीन पर है। सरकार को कुछ नहीं भेजा गया। बाद में देखने के लिए “मामला सहेजें” कहें।',
@@ -50,6 +50,11 @@ export function applyDemoIntent(dialogue, command, { baseline, analysis, store, 
   if (command === 'status') {
     try {
       const saved = dialogue.demoReceipt && store.status(dialogue.demoReceipt.reference);
+      if (saved && dialogue.receiptRevision !== caseState.revision) return pick(language, [
+        'ఈ డెమో రసీదు పాత వివరాలకు మాత్రమే. మారిన వివరాలు పంపలేదు.',
+        'यह डेमो रसीद पहले की जानकारी की है। बदली हुई जानकारी नहीं भेजी गई है।',
+        'The demo receipt covers the earlier details. The revised case has not been sent.'
+      ]);
       return saved ? pick(language, [
         'డెమో సేవలో అభ్యర్థన నమోదైంది. ప్రభుత్వానికి పంపలేదు.',
         'डेमो में शिकायत दर्ज है। सरकार को नहीं भेजी गई।',
@@ -71,12 +76,14 @@ export function applyDemoIntent(dialogue, command, { baseline, analysis, store, 
   if (prior && dialogue.demoFingerprint === fingerprint) return say('duplicate');
   const grant = dialogue.demoReview;
   if (!grant || grant.fingerprint !== fingerprint || grant.revision !== caseState.revision || grant.expires <= +now) {
+    dialogue.demoReview = null;
     return say('needsReview');
   }
   signal?.throwIfAborted();
   try {
     const result = store.submit({ sessionId, fingerprint, revision: caseState.revision, ...fields, amountDelta: baseline.amountDelta });
     dialogue.demoReceipt = result.receipt;
+    dialogue.receiptRevision = caseState.revision;
     dialogue.demoFingerprint = fingerprint;
     dialogue.demoReview = null;
     return say(result.duplicate ? 'duplicate' : 'demoReceived');

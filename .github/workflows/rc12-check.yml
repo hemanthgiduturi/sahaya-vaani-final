@@ -1,14 +1,15 @@
-name: RC11 private regression
+name: RC12 private regression
 on:
   push:
     branches: [round3-development]
     paths:
-      - '.github/workflows/rc11-check.yml'
+      - '.github/workflows/rc12-check.yml'
       - 'public/*.js'
       - 'public/index.html'
+      - 'public/styles.css'
       - 'eval/*-smoke-*.py'
       - '*.mjs'
-      - 'docs/RC11*.md'
+      - 'docs/RC12*.md'
       - 'package*.json'
       - 'Dockerfile'
       - 'compose.yaml'
@@ -45,10 +46,10 @@ jobs:
           export npm_config_cache="$(npm config get cache)"
           export HOME="$RUNNER_TEMP/phone_home"
           mkdir -p "$HOME/storage/downloads"
-          git archive --format=zip --prefix=sahaya-vaani-rc11/ -o "$HOME/storage/downloads/Sahaya_Vaani_RC11.zip" HEAD
+          git archive --format=zip --prefix=sahaya-vaani-rc12/ -o "$HOME/storage/downloads/Sahaya_Vaani_RC12.zip" HEAD
           python3 - <<'PY'
           import re, pathlib, subprocess, os
-          blocks = re.findall(r'```bash\n(.*?)```', pathlib.Path('docs/RC11_INSTALL.md').read_text(), re.S)
+          blocks = re.findall(r'```bash\n(.*?)```', pathlib.Path('docs/RC12_INSTALL.md').read_text(), re.S)
           assert len(blocks) == 4
           for block in blocks:
               subprocess.run(['bash','-n'], input=block, text=True, check=True)
@@ -56,7 +57,7 @@ jobs:
           PY
           source "$RUNNER_TEMP/install.sh"
           test -f public/guided-camera.js
-          test "$PWD" = "$(cat "$HOME/.sahaya-vaani-rc11-app-path")"
+          test "$PWD" = "$(cat "$HOME/.sahaya-vaani-rc12-app-path")"
           echo "PASS: Bash install and storage probe in Linux home, start and rollback syntax"
   windows:
     runs-on: windows-latest
@@ -64,27 +65,27 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          path: 'RC11 with spaces'
+          path: 'RC12 with spaces'
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22
-      - working-directory: 'RC11 with spaces'
+      - working-directory: 'RC12 with spaces'
         run: npm.cmd ci --ignore-scripts --no-audit --no-fund
-      - working-directory: 'RC11 with spaces'
+      - working-directory: 'RC12 with spaces'
         run: node eval/check-demo-storage.mjs
-      - working-directory: 'RC11 with spaces'
+      - working-directory: 'RC12 with spaces'
         run: npm.cmd test
       - name: Check documented PowerShell commands and install the archived tree
-        working-directory: 'RC11 with spaces'
+        working-directory: 'RC12 with spaces'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $downloads = Join-Path $HOME 'Downloads'
           New-Item -ItemType Directory -Force -Path $downloads | Out-Null
-          $file = Join-Path $downloads 'Sahaya_Vaani_RC11.zip'
-          git archive --format=zip --prefix=sahaya-vaani-rc11/ -o $file HEAD
-          $blocks = [regex]::Matches((Get-Content -Raw 'docs/RC11_INSTALL.md'), '(?s)```powershell\r?\n(.*?)```')
+          $file = Join-Path $downloads 'Sahaya_Vaani_RC12.zip'
+          git archive --format=zip --prefix=sahaya-vaani-rc12/ -o $file HEAD
+          $blocks = [regex]::Matches((Get-Content -Raw 'docs/RC12_INSTALL.md'), '(?s)```powershell\r?\n(.*?)```')
           if ($blocks.Count -ne 3) { throw 'Missing install instructions' }
           $scripts = foreach ($block in $blocks) { [scriptblock]::Create($block.Groups[1].Value) }
           . $scripts[0]
@@ -104,7 +105,7 @@ jobs:
           for attempt in startup restart; do
             if [ "$attempt" = restart ]; then docker compose restart; fi
             curl -fsS --max-time 5 --retry 12 --retry-max-time 25 --retry-delay 1 --retry-all-errors -o "$RUNNER_TEMP/status.json" http://127.0.0.1:8080/api/config
-            jq -e '.release == "RC11" and .vision == false and .sarvam == false and .contextual == false' "$RUNNER_TEMP/status.json"
+            jq -e '.release == "RC12" and .vision == false and .sarvam == false and .contextual == false' "$RUNNER_TEMP/status.json"
             curl -fsS http://127.0.0.1:8080/ | grep -F 'id="guidedStart"'
             echo "Compose verified key-free shell and provider flags on $attempt"
           done
@@ -124,20 +125,20 @@ jobs:
         shell: bash
         run: |
           mkdir "$RUNNER_TEMP/dist"
-          git archive --format=tar --prefix=sahaya-vaani-rc11/ HEAD | tar -xf - -C "$RUNNER_TEMP/dist"
-          test ! -e "$RUNNER_TEMP/dist/sahaya-vaani-rc11/.env"
-          test ! -e "$RUNNER_TEMP/dist/sahaya-vaani-rc11/node_modules"
-          test ! -e "$RUNNER_TEMP/dist/sahaya-vaani-rc11/.sahaya-vaani-data"
+          git archive --format=tar --prefix=sahaya-vaani-rc12/ HEAD | tar -xf - -C "$RUNNER_TEMP/dist"
+          test ! -e "$RUNNER_TEMP/dist/sahaya-vaani-rc12/.env"
+          test ! -e "$RUNNER_TEMP/dist/sahaya-vaani-rc12/node_modules"
+          test ! -e "$RUNNER_TEMP/dist/sahaya-vaani-rc12/.sahaya-vaani-data"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: Sahaya_Vaani_RC11
+          name: Sahaya_Vaani_RC12
           path: ${{ runner.temp }}/dist/
           if-no-files-found: error
           include-hidden-files: true
           retention-days: 14
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          name: Sahaya_Vaani_RC11
+          name: Sahaya_Vaani_RC12
           path: ${{ runner.temp }}/roundtrip
       - name: Compare extracted artifact with every committed blob
         shell: bash
@@ -145,8 +146,8 @@ jobs:
           python3 - <<'PY'
           import hashlib, pathlib, subprocess, os
           root = pathlib.Path(os.environ['RUNNER_TEMP'], 'roundtrip')
-          assert [x.name for x in root.iterdir()] == ['sahaya-vaani-rc11']
-          app = root / 'sahaya-vaani-rc11'
+          assert [x.name for x in root.iterdir()] == ['sahaya-vaani-rc12']
+          app = root / 'sahaya-vaani-rc12'
           entries = subprocess.check_output(['git','ls-tree','-r','-z','HEAD']).decode().split('\0')
           expected = {}
           for line in filter(None, entries):

@@ -19,16 +19,16 @@ try {
   }
   const request = { sessionId: 'p'.repeat(32), fingerprint: 'c'.repeat(64), revision: 1, provider: 'APEPDCL',
     previousAmount: 400, currentAmount: 2350, amountDelta: 1950 };
-  const directory = join(probe, 'rc11');
+  const directory = join(probe, 'rc12');
   const initial = createDemoStore(directory).submit(request);
   const retry = createDemoStore(directory).submit(request);
   if (!retry.duplicate || retry.receipt.reference !== initial.receipt.reference || retry.receipt.receivedAt !== initial.receipt.receivedAt) {
     throw Error('Duplicate probe differed');
   }
-  console.log('RC11 atomic receipt publication and reload: passed');
+  console.log('RC12 atomic receipt publication and reload: passed');
   if (process.platform === 'win32') console.log('Windows: receipt file flushed, directory sync unavailable.');
   if (!pensionKey(directory).equals(pensionKey(directory))) throw Error('Pension key reload failed');
-  console.log('RC11 disposable pension key reload: passed');
+  console.log('RC12 disposable pension key reload: passed');
 } catch (error) {
   const issue = demoIssue(error, 'probe');
   console.error('Storage probe:', issue.operation + '/' + issue.code);

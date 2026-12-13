@@ -25,7 +25,7 @@ async function host(t, options) {
 
 test('Express key-free flow owns its case and permits only separately approved local retention', async t => {
   const request = await host(t, { env: {} });
-  assert.deepEqual((await request('config')).data, { contextual: false, sarvam: false, vision: false, release: 'RC11' });
+  assert.deepEqual((await request('config')).data, { contextual: false, sarvam: false, vision: false, release: 'RC12' });
   assert.equal((await request('converse', { text: 'electricity bill' })).status, 401);
   const session = await request('session', { cloud: false });
   assert.equal(session.cache, 'no-store');

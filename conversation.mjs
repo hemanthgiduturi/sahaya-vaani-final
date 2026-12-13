@@ -1,3 +1,4 @@
+import { billFollowUp, demoExplanation, draftNext, photoInvitation } from './bill-dialogue.mjs';
 import { defaultLanguage, languageChanged, spokenLanguageChange } from './interaction-language.mjs';
 import { applyDemoIntent, demoIntent } from './demo-flow.mjs';
 import { identifyProvider } from './electricity-evidence.mjs';
@@ -76,7 +77,22 @@ const outage = /(?:power|electricity).{0,25}(?:off|cut|outage|gone)|power\s+mete
 function pendingField(dialogue) {
   if (!dialogue.caseState) return null;
   if (dialogue.pension) return pensionField(dialogue);
-  return dialogue.workflow === 'electricity' ? nextBillQuestion(dialogue.caseState) : nextQuestion(dialogue.caseState);
+  if (dialogue.workflow !== 'electricity') return nextQuestion(dialogue.caseState);
+  return assess(dialogue.caseState).conflicts[0] ?? nextBillQuestion(dialogue.caseState);
+}
+
+// A bare reply to "which figure?" may confirm the printed number. Other values
+// still require a labelled correction or another photo. Never replace the photo.
+function conflictFocus(state, text) {
+  const { conflicts, values } = assess(state);
+  const field = conflicts[0];
+  if (!field) return null;
+  const match = normalizeSpokenNumbers(text).match(/^(?:(?:it is|it.s|that is)\s+)?₹?(\d+(?:\.\d+)?)\s*(rupees?|units?|days?|రూపాయలు|యూనిట్లు|रुपये|यूनिट)?[.!।\s]*$/iu);
+  if (!match || Number(match[1]) !== values[field]) return null;
+  const measure = match[2] || '';
+  if (measure && (field.endsWith('Units') !== /units?|యూనిట్లు|यूनिट/iu.test(measure) ||
+      field.endsWith('Days') !== /days?/iu.test(measure))) return null;
+  return { field, revision: state.revision };
 }
 
 function electricityTopic(text) {
@@ -86,11 +102,15 @@ function electricityTopic(text) {
   if (/deadline|how long|గడువు|समय.सीमा/i.test(text)) return 'timeline';
   if (/\bfee(?:s)?\b|ఫీజు|फ़ीस|शुल्क लगेगा/i.test(text)) return 'fees';
   if (/meter reading|మీటర్ రీడింగ్|मीटर रीडिंग/i.test(text)) return 'meter_discrepancy';
-  if (/fixed charge|billing (?:days|period)|arrears|బకాయిల|స్థిర ఛార్జీ|बकाया|स्थायी शुल्क/i.test(text)) return 'billing_breakdown';
+  if (/fixed charge|స్థిర ఛార్జీ|स्थायी शुल्क/i.test(text)) return 'billing_breakdown';
   if (/how .*complain|complaint (?:channel|route)|ఎలా ఫిర్యాదు|शिकायत कैसे/i.test(text)) return 'complaint_route';
   if (/which (?:paper|document)|what .*documents|ఏ పత్రా|कौन से कागज़/i.test(text)) return 'documents';
-  return null;
+  return billFollowUp(text);
 }
+
+const asksDirectly = /^(?:please\s+)?(?:what|why|how|when|where|who|is|was|will|are|did|do|does|can|could|should|would|which|if|tell me|explain)\b|^(?:क्या|क्यों|अगर|यदि|ఎందుకు|ఒకవేళ)/iu;
+const requestDraft = /(?:want|need|would like) to (?:make a complaint|complain)\b|(?:write|draft|prepare|make|create)\b.{0,22}\b(?:grievance|complaint|letter)|ఫిర్యాదు రాయ|शिकायत लिख/iu;
+const noPrevious = /(?:do not|don.t) have (?:my |the )?(?:previous|last month.s|old) bill|గత బిల్లు లేదు|पिछला बिल नहीं/iu;
 
 function fallbackPlan(dialogue, text, language) {
   const route = dialogue.workflow ?? (bill.test(text) ? 'electricity' : outage.test(text) ? 'outage' : pension.test(text) ? 'pension' : 'unclear');
@@ -104,15 +124,20 @@ function fallbackPlan(dialogue, text, language) {
     return { route, language, intent: 'update', topic: 'other', updates: [{ field, value: answers[field][yes ? 0 : 1] }] };
   }
   if (acknowledge.test(text)) return { route, language, intent: 'acknowledge', topic: 'other', updates: [] };
-  const question = /[?]|\b(?:how|why|what|which)\b|ఎలా|ఎందుకు|కావాలా|कैसे|क्यों|क्या/i.test(text);
-  const localTopic = question ? (route === 'electricity' ? electricityTopic(text) :
+  const question = asksDirectly.test(text) || /[?]|\b(?:how|why|what|which)\b|ఎలా|ఎందుకు|కావాలా|ఎంత|ఎన్ని|कैसे|क्यों|क्या|कितन/i.test(text);
+  const hint = route === 'electricity' ? billFollowUp(text) : null;
+  const localTopic = ['capture','accuracy','demo_scope','payment_review'].includes(hint) ||
+    (hint === 'meter_discrepancy' && !question) ? hint : question ? (route === 'electricity' ? electricityTopic(text) :
     route === 'pension' && dialogue.pension ? pensionTopic(text) : null) : null;
   const topic = localTopic ?? (/why|reason|ఎందుకు|కారణం|क्यों|वजह/i.test(text) ? 'cause' :
     /status|submitted|పంపారా|स्थिति|भेज/i.test(text) ? 'status' :
     /difference|delta|తేడా|अंतर|फ़र्क/i.test(text) ? 'difference' :
     /next step|what (?:do|should) i do|ఏం చేయాలి|क्या करूँ/i.test(text) ? 'next_steps' : 'other');
   let values = {};
-  if (field && unknown.test(text)) values[field] = 'unknown';
+  if (field && (unknown.test(text) || (field === 'previousAmount' && noPrevious.test(text)))) values[field] = 'unknown';
+  else if (field?.endsWith('Units') && /(?:units?.{0,12}(?:unknown|no idea)|don.t know (?:the )?units|యూనిట్లు తెలియదు|यूनिट पता नहीं)/iu.test(text)) {
+    values[field] = 'unknown';
+  }
   else if (route === 'pension') {
     values = fallbackParse(text, field);
     const paymentStatus = fallbackPensionStatus(text);
@@ -120,14 +145,16 @@ function fallbackPlan(dialogue, text, language) {
     if (no && field === 'notice') values.notice = 'unavailable';
   }
   else if (route === 'electricity') {
-    values = parseBillText(normalizeSpokenNumbers(text), field, state);
+    const normalized = normalizeSpokenNumbers(text);
+    values = parseBillText(normalized.replace(/^(?:it(?:'s| is)|that(?:'s| is))\s+/iu, ''), field, state);
     const usual = usualBillAmount(normalizeSpokenNumbers(text));
     if (usual !== null) values.usualAmount = usual;
     if (field === 'previousAmount' && state.usualAmount !== null &&
         /^(?:same amount|అదే మొత్తం|वही रकम)[.!?।\s]*$/iu.test(text)) values.previousAmount = state.usualAmount;
   }
   return {
-    route, language, intent: topic !== 'other' ? 'question' : 'update', topic,
+    route, language, intent: route === 'electricity' && requestDraft.test(text) ? 'draft_request'
+      : topic !== 'other' || (route === 'electricity' && question && !Object.keys(values).length) ? 'question' : 'update', topic,
     updates: Object.entries(values).map(([field, value]) => ({ field, value: String(value) }))
   };
 }
@@ -223,7 +250,7 @@ function offer(dialogue) {
   }
   if (dialogue.workflow === 'electricity' &&
       electricityAnalysis(dialogue.caseState, assess(dialogue.caseState)).mismatches.length) {
-    return say(dialogue.language, 'conflict');
+    return guideElectricity('cause', dialogue.caseState, assess(dialogue.caseState), dialogue.language).text;
   }
   if (!draftAllowed(dialogue)) {
     return pendingField(dialogue) ? say(dialogue.language, pendingField(dialogue)) : summary(dialogue);
@@ -240,6 +267,7 @@ function finish(dialogue, text, reply, mode, degraded = false) {
 export async function contextualTurn(input, { text, model, signal, sequence, now = new Date(), g2, g3 } = {}) {
   const dialogue = structuredClone(input);
   text = redact(text).trim().slice(0, 1500);
+  if (dialogue.demoReview && dialogue.demoReview.expires <= +now) dialogue.demoReview = null;
   const requestedLanguage = spokenLanguageChange(text);
   if (requestedLanguage) {
     dialogue.preferredLanguage = requestedLanguage;
@@ -257,12 +285,13 @@ export async function contextualTurn(input, { text, model, signal, sequence, now
     return finish(dialogue, text, reply, 'local');
   }
   let mode = model ? 'contextual' : 'limited';
-  if (prepare.test(text)) {
-    dialogue.language = language;
-    if (dialogue.numericPending) return finish(dialogue, text, pick(language, [
+  function prepareLocalDraft() {
+    const language = dialogue.language;
+    if (dialogue.numericPending) return pick(language, [
       'ముందు ఆ మొత్తాన్ని స్పష్టంగా చెప్పండి.', 'पहले पूरी रकम बता दीजिए।', 'Please tell me the full amount first.'
-    ]), 'local');
-    if (dialogue.draft) return finish(dialogue, text, say(language, 'draftReady'), 'local');
+    ]);
+    if (dialogue.draft) return g2 && dialogue.workflow === 'electricity' ?
+      draftNext(dialogue) : say(language, 'draftReady');
     if (dialogue.caseState && dialogue.offeredDraft === dialogue.caseState.revision && draftAllowed(dialogue)) {
       const state = dialogue.caseState;
       dialogue.draft = dialogue.workflow === 'electricity'
@@ -270,13 +299,9 @@ export async function contextualTurn(input, { text, model, signal, sequence, now
         : dialogue.pension ? pensionDraft(dialogue) : prepareDraft(confirmCase(state));
       if (g2 && dialogue.workflow === 'electricity') {
         dialogue.draft = enrichGrievance(dialogue.draft, state, assess(state));
-        const review = pick(language, [
-          'డెమోలో పంపే ముందు “డెమో అభ్యర్థనను సమీక్షించండి” అనండి.',
-          'डेमो में भेजने से पहले कहें, “डेमो शिकायत की समीक्षा करें।”',
-          'To review what would go to the demo service, say “review demo submission”.'
-        ]);
+        const review = draftNext(dialogue);
         dialogue.offeredDraft = null;
-        return finish(dialogue, text, `${say(language, 'draftReady')} ${review}`, 'local');
+        return `${say(language, 'draftReady')} ${review}`;
       }
       dialogue.offeredDraft = null;
       if (dialogue.pension) {
@@ -286,23 +311,38 @@ export async function contextualTurn(input, { text, model, signal, sequence, now
           'सहेजने के लिए “मामला सहेजें” कहें।',
           'To keep a copy, say “save my case”.'
         ]);
-        return finish(dialogue, text, [say(language, 'draftReady'), readback, saveHint].join(' '), 'local');
+        return [say(language, 'draftReady'), readback, saveHint].join(' ');
       }
-      return finish(dialogue, text, `${say(language, 'draftReady')} ${summary(dialogue)}`, 'local');
+      return `${say(language, 'draftReady')} ${summary(dialogue)}`;
     }
-    return finish(dialogue, text, dialogue.caseState ? offer(dialogue) : say(language, 'needMore'), 'local');
+    return dialogue.caseState ? offer(dialogue) : say(language, 'needMore');
+  }
+
+  if (prepare.test(text)) {
+    dialogue.language = language;
+    return finish(dialogue, text, prepareLocalDraft(), 'local');
   }
 
   let degraded = false;
   let plan, modelStage;
-  if (model) {
+  if (g2 && dialogue.workflow === 'electricity' && dialogue.demoReview && acknowledge.test(text)) {
+    mode = 'local';
+    plan = fallbackPlan(dialogue, text, language);
+  } else if (model) {
     const started = performance.now();
     try {
       const civic = g2 && dialogue.workflow === 'electricity' && dialogue.caseState ? (() => {
-        const report = electricityAnalysis(dialogue.caseState, assess(dialogue.caseState));
+        const baseline = assess(dialogue.caseState);
+        const report = electricityAnalysis(dialogue.caseState, baseline);
         const topics = [electricityTopic(text) || 'next_steps'];
         const entries = retrieveElectricity({ provider: report.provider, topics });
         return { provider: report.provider, evidence: report.status, issues: report.issues, plausible: report.possible,
+          // Only the bounded numbers used by the deterministic comparison, never images or meter IDs.
+          billValues: Object.fromEntries(Object.entries(baseline.values).filter(([, n]) => n != null)),
+          reviewedSlots: Object.keys(dialogue.caseState.bills), mismatches: report.mismatches,
+          differences: { amount: baseline.amountDelta, units: baseline.unitDelta, ...report.components },
+          draftOffered: dialogue.offeredDraft === dialogue.caseState.revision,
+          reviewingDemo: Boolean(dialogue.demoReview), hasDemoReceipt: Boolean(dialogue.demoReceipt),
           knowledge: entries.map(entry => ({ topic: entry.id, status: entry.status,
             ...(entry.guidance?.['en-IN'] ? { text: entry.guidance['en-IN'].slice(0,200) } : {}) })) };
       })() : dialogue.pension ? {
@@ -376,13 +416,43 @@ export async function contextualTurn(input, { text, model, signal, sequence, now
   }
   if (!dialogue.workflow) return finishTurn(reply('needMore'));
   const original = dialogue.caseState;
-  const payment = g2 && dialogue.workflow === 'electricity' ? checkPaymentReport(text) : null;
+  if (g2 && dialogue.workflow === 'electricity' && noPrevious.test(text) &&
+      assess(original).values.previousAmount == null && !/\d/u.test(normalizeSpokenNumbers(text))) {
+    plan.intent = 'update';
+    plan.updates = ['previousAmount','previousUnits'].map(field => ({ field, value: 'unknown' }));
+  }
+  // A question about a charge is not permission to change it, even if a model
+  // copies that charge back. Allow declarative facts followed by a question.
+  const numericText = dialogue.workflow === 'electricity' && /\d/u.test(normalizeSpokenNumbers(text));
+  const readOnly = dialogue.workflow === 'electricity' && (
+    (asksDirectly.test(text) && !/^(?:can|could|would) you (?:please )?(?:change|correct|update)\b/iu.test(text)) ||
+    (plan.intent === 'question' && !plan.updates.length && !numericText) ||
+    (plan.intent === 'question' && ['accuracy','demo_scope','capture','payment_review','meter_discrepancy'].includes(plan.topic))
+  );
+  if (readOnly) {
+    plan.updates = [];
+    if (plan.intent === 'update') {
+      plan.intent = 'question';
+      plan.topic = electricityTopic(text) ?? plan.topic;
+    }
+  }
+  if (g2 && dialogue.workflow === 'electricity' && plan.intent === 'clarify' && numericText && !readOnly) {
+    // A model can flag an ambiguous correction before the numeric validator sees it.
+    // Fail closed even when the model supplies no proposed replacement.
+    dialogue.demoReview = null;
+    dialogue.draft = null;
+    dialogue.offeredDraft = null;
+  }
+  const payment = g2 && dialogue.workflow === 'electricity' && !asksDirectly.test(text) ? checkPaymentReport(text) : null;
   if (payment && !['acknowledge', 'clarify'].includes(plan.intent) && plan.route !== 'unsupported') {
-    if (payment.amount == null) return finishTurn(pick(dialogue.language, [
-      'మీరు చెల్లించిన మొత్తం ఒక్కసారి పూర్తి రూపాయల్లో చెబుతారా?',
-      'आपने कितने रुपये दिए थे? पूरी रकम एक बार बताइए।',
-      'What was the exact amount you paid? Please include rupees.'
-    ]));
+    if (payment.amount == null) {
+      dialogue.demoReview = null;
+      return finishTurn(pick(dialogue.language, [
+        'మీరు చెల్లించిన మొత్తం ఒక్కసారి పూర్తి రూపాయల్లో చెబుతారా?',
+        'आपने कितने रुपये दिए थे? पूरी रकम एक बार बताइए।',
+        'What was the exact amount you paid? Please include rupees.'
+      ]));
+    }
     if (payment.amount !== original.reportedPayment) {
       dialogue.caseState = { ...original, reportedPayment: payment.amount, revision: original.revision + 1, confirmedRevision: null };
       dialogue.evidence.reportedPayment = { source: fromCitizen, time: now.toISOString(), sequence, revision: dialogue.caseState.revision };
@@ -395,11 +465,11 @@ export async function contextualTurn(input, { text, model, signal, sequence, now
     return finishTurn(result.text, true);
   }
   let corrected = null;
-  if (dialogue.workflow === 'electricity' &&
+  if (dialogue.workflow === 'electricity' && !readOnly &&
       (!['acknowledge', 'clarify'].includes(plan.intent) || dialogue.numericPending) &&
       !['unsupported', 'outage'].includes(plan.route)) {
     const reviewed = reviewBillUpdates({ input: text, state: original,
-      proposals: plan.updates, pending: dialogue.numericPending, intake: pendingField(dialogue), mode, allowImplicit: plan.intent === 'update' });
+      proposals: plan.updates, pending: dialogue.numericPending ?? conflictFocus(original, text), intake: pendingField(dialogue), mode, allowImplicit: plan.intent === 'update' });
     plan.updates = reviewed.updates;
     if (reviewed.clarify) {
       dialogue.numericPending = { field: reviewed.field, revision: original.revision };
@@ -453,7 +523,8 @@ export async function contextualTurn(input, { text, model, signal, sequence, now
     dialogue.demoReview = null;
   }
   if (plan.intent === 'acknowledge') {
-    const acknowledgement = reply('ack');
+    const acknowledgement = g2 && dialogue.workflow === 'electricity' && dialogue.demoReview
+      ? draftNext(dialogue) : reply('ack');
     const previousReply = dialogue.history.at(-1)?.assistant;
     if (previousReply === acknowledgement || (previousReply === '' && acknowledge.test(dialogue.history.at(-1).citizen))) {
       return finishTurn('');
@@ -470,15 +541,37 @@ export async function contextualTurn(input, { text, model, signal, sequence, now
       const baseline = assess(dialogue.caseState);
       if (plan.topic === 'status') return finishTurn(applyDemoIntent(dialogue, 'status',
         { baseline, analysis: electricityAnalysis(dialogue.caseState, baseline), store: g2.store, now, signal }));
-      if (!['difference','other'].includes(plan.topic)) {
+      if (plan.topic === 'capture') return finishTurn(photoInvitation(dialogue, g2.vision), true);
+      if (plan.topic === 'demo_scope') return finishTurn(demoExplanation(dialogue), true);
+      if (plan.topic === 'next_steps' && dialogue.draft) return finishTurn(draftNext(dialogue));
+      if (['summary','difference'].includes(plan.topic) && !electricityAnalysis(dialogue.caseState, baseline).mismatches.length) {
+        return finishTurn(summary(dialogue), true);
+      }
+      if (plan.topic !== 'other') {
         const result = guideElectricity(plan.topic, dialogue.caseState, baseline, dialogue.language);
         dialogue.guidanceSources = result.records;
+        if (['next_steps','complaint_route'].includes(plan.topic) && !dialogue.draft && !dialogue.numericPending && draftAllowed(dialogue)) {
+          dialogue.offeredDraft = dialogue.caseState.revision;
+          return finishTurn(result.text + ' ' + reply('draft'), true);
+        }
+        if (['cause','accuracy','usage','period','documents','billing_breakdown','next_steps'].includes(plan.topic) &&
+            !dialogue.offeredCamera && !dialogue.draft && !baseline.conflicts.length && pendingField(dialogue)) {
+          const next = g2.vision ? photoInvitation(dialogue, true) : reply(pendingField(dialogue));
+          return finishTurn(result.text + ' ' + next, true);
+        }
         return finishTurn(result.text, true);
       }
     }
     return finishTurn(answer(dialogue, plan.topic), true);
   }
-  if (plan.intent === 'draft_request') return finishTurn(offer(dialogue));
+  if (plan.intent === 'draft_request') {
+    if (g2 && dialogue.workflow === 'electricity' && !dialogue.numericPending &&
+        (dialogue.draft || dialogue.offeredDraft === dialogue.caseState.revision)) {
+      // Only a local preview. The model can neither grant review nor submit.
+      return finishTurn(prepareLocalDraft());
+    }
+    return finishTurn(offer(dialogue));
+  }
   if (plan.intent === 'clarify' || plan.route === 'unsupported') return finishTurn(reply('clarify'));
   if (dialogue.pension) {
     const intake = pensionIntake(dialogue, g3?.vision);
@@ -489,14 +582,18 @@ export async function contextualTurn(input, { text, model, signal, sequence, now
     return finishTurn(offer(dialogue), true);
   }
   const field = pendingField(dialogue);
+  if (g2 && dialogue.workflow === 'electricity' && electricityAnalysis(dialogue.caseState, assess(dialogue.caseState)).mismatches.length) {
+    return finishTurn(reviewElectricityCase(dialogue));
+  }
   if (corrected && dialogue.caseState !== original && /^(?:previous|current)Amount$/.test(corrected)) {
     const bills = dialogue.caseState.bills;
-    const review = g2 && bills.previous && bills.current ? reviewElectricityCase(dialogue) : summary(dialogue);
+    const review = g2 && bills.previous && bills.current ? reviewElectricityCase(dialogue)
+      : g2 && field?.endsWith('Amount') ? say(dialogue.language, field) : summary(dialogue);
     return finishTurn(pick(dialogue.language, [
       `సరిచేశాను. ${review}`, `रकम ठीक कर दी। ${review}`, `I’ve updated it. ${review}`
     ]));
   }
-  if (dialogue.draft) return finishTurn(reply('ack'));
+  if (dialogue.draft) return finishTurn(g2 && dialogue.workflow === 'electricity' ? draftNext(dialogue) : reply('ack'));
   if (field === 'previousAmount' && dialogue.caseState.usualAmount !== null) {
     const amount = dialogue.caseState.usualAmount;
     return finishTurn(pick(dialogue.language, [
@@ -508,13 +605,15 @@ export async function contextualTurn(input, { text, model, signal, sequence, now
   if (g2 && dialogue.workflow === 'electricity') {
     const bills = dialogue.caseState.bills;
     if (g2.vision && !dialogue.offeredCamera && (!bills.previous || !bills.current)) {
-      dialogue.offeredCamera = true;
-      const upload = pick(dialogue.language, [
-        'బిల్లు ఉంటే “ఫోటో తీయండి” అనండి. ఒక్కో బిల్లు చూపించండి. లేకపోతే మీకు తెలిసిన వివరాలు చెప్పండి.',
-        'बिल हो तो बोलिए, “कैमरा खोलें”। एक बार में एक बिल दिखाएँ। वरना जो पता है वह बताइए।',
-        'If you have the bills, say “take a photo” or tap the camera. Show one at a time. Or tell me what you know.'
-      ]);
-      return finishTurn([upload, field && reply(field)].filter(Boolean).join(' '), true);
+      const intro = assess(dialogue.caseState).amountDelta == null ?
+        pick(dialogue.language, ['రెండు బిల్లులు పోల్చి చూద్దాం.', 'आइए, दोनों बिल मिलाकर देखें।', 'Let’s compare the two bills.'])
+        : summary(dialogue);
+      return finishTurn(intro + ' ' + photoInvitation(dialogue, true), true);
+    }
+    if (!field && assess(dialogue.caseState).amountDelta == null) {
+      const guidance = guideElectricity('next_steps', dialogue.caseState, assess(dialogue.caseState), dialogue.language);
+      dialogue.guidanceSources = guidance.records;
+      return finishTurn(summary(dialogue) + ' ' + guidance.text);
     }
     if (!field) return finishTurn(reviewElectricityCase(dialogue));
   }
@@ -555,7 +654,8 @@ export function documentFollowUp(dialogue) {
     dialogue.guidanceSources = result.records;
     return result.text;
   }
-  if (caseState.bills.previous && caseState.bills.current) {
+  if (electricityAnalysis(caseState, assess(caseState)).mismatches.length ||
+      (caseState.bills.previous && caseState.bills.current)) {
     return reviewElectricityCase(dialogue);
   }
   if (caseState.bills.previous) return pick(language, [
@@ -618,7 +718,7 @@ export function dialogueView(dialogue) {
     assessment, analysis: assessment ? electricityAnalysis(caseState, assessment) : null,
     billEvidence: assessment ? caseState.bills : null, meterEvidence: assessment ? caseState.meter ?? null : null,
     reportedProvider: caseState?.reportedProvider ?? null, reportedPayment: caseState?.reportedPayment ?? null,
-    demoReceipt: dialogue.demoReceipt ?? null, demoIssue: dialogue.demoIssue ?? null,
+    demoReceipt: dialogue.demoReceipt ?? null, receiptRevision: dialogue.receiptRevision ?? null, demoIssue: dialogue.demoIssue ?? null,
     demoReview: Boolean(dialogue.demoReview), guidanceSources: dialogue.guidanceSources || [],
     pension,
     route: pension ? (pension.visit ? 'visit_requested_by_notice' : 'remote_status_first')

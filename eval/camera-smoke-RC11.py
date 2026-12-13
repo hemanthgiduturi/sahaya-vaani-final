@@ -19,8 +19,11 @@ createApp({
       subjectName: 'Synthetic only', office: 'secretariat', required: ['bank_record'] } };
     if (++bill === 2) return { available: true, clear: false };
     if (bill === 3) throw Error('injected provider outage');
+    const fields = bill === 5
+      ? { amount: 2350, units: 315, days: 30, energyCharge: 1804.5, arrears: 500, otherCharges: 10 }
+      : { amount: 400, units: 110, days: 31, energyCharge: 349.5, arrears: 0, otherCharges: 15 };
     return { available: true, clear: true, document: { type: 'electricity_bill',
-      bill: { provider: 'APEPDCL', amount: 400, units: 110 } } };
+      bill: { provider: 'APEPDCL', fixedCharge: 35.5, ...fields } } };
   }
 }).listen(Number(process.env.CAMERA_TEST_PORT), '127.0.0.1');
 """
@@ -146,9 +149,11 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], env=env) as
             assert not uploads
             print("PASS: real Chrome video and canvas on synthetic frames, spoken lighting and detail guidance, track release")
 
-            click("camera")
-            click("guidedStart")
+            expect(el("startBillCamera")).to_be_visible()
+            click("startBillCamera")
             expect(el("snap")).to_be_enabled()
+            assert not uploads and not el("approval").is_visible()
+            print("PASS: one tap to guided local preview, no early upload")
             click("snap")
             expect(el("sendFrame")).to_be_visible()
             assert page.evaluate("tracksStopped()") and not uploads
@@ -248,6 +253,47 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], env=env) as
             assert len(uploads) == 4
             assert not errors, errors
             print("PASS: Telugu and Hindi instructions reached injected speech, Escape released all tracks")
+            # Exercise one continuous foreground session through the real local
+            # engine and DEMO service. Speech, camera frames and vision are fixtures.
+            page.reload()
+            el("language").select_option("en-IN")
+            page.evaluate("inputs.push('Why is my electricity bill so high?')")
+            click("orb")
+            click("allowBrowser")
+            expect(el("reply")).to_contain_text("take a photo")
+            for slot, amount in [("previous", "400"), ("current", "2350")]:
+                sample("electricity-" + slot)
+                click("startBillCamera")
+                expect(el("sendFrame")).to_be_visible()
+                click("sendFrame")
+                expect(el("approvalDetails")).to_contain_text("₹" + amount)
+                page.evaluate("slot => inputs.push('confirm the ' + slot + ' bill')", slot)
+                if slot == "current":
+                    page.evaluate('''inputs.push("How many extra units?", "What are arrears?",
+                        "Is the bill correct?", "Can you write the complaint for me?",
+                        "review demo submission", "yes", "submit to demo service",
+                        "submit to demo service", "check demo status", "pause")''')
+                click("approvalVoice")
+                expect(el("approval")).to_be_hidden()
+                if slot == "previous":
+                    expect(el("reply")).to_contain_text("this month’s bill")
+            expect(el("startBillCamera")).to_be_hidden()
+            expect(el("reply")).to_contain_text("demo service has your request", timeout=25000)
+            expected = ["₹1950", "205 more units", "older balance", "billing error",
+                        "draft is ready", "review the two", "Nothing new was sent",
+                        "demo service received", "original reference", "Nothing was sent to the government"]
+            replies = page.evaluate("spoken")
+            cursor = 0
+            for marker in expected:
+                cursor = next(i + 1 for i in range(cursor, len(replies)) if marker in replies[i])
+            assert el("receiptReference").text_content().startswith("DEMO-")
+            expect(el("homeReceipt")).to_be_visible()
+            expect(el("homeReceipt")).to_contain_text("No official submission")
+            expect(el("homeReference")).to_have_text(el("receiptReference").text_content())
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            assert page.evaluate("clashes") == [] and page.evaluate("tracksStopped()")
+            assert len(uploads) == 6 and not errors, errors
+            print("PASS: continuous injected speech, two synthetic guided photos, follow-ups, review, no generic consent, DEMO send, duplicate and status without typing")
             browser.close()
     finally:
         server.terminate()
