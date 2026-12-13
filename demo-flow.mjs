@@ -18,9 +18,9 @@ const messages = {
     'पहले बिल की जानकारी जाँचकर मसौदा तैयार करें।', 'Confirm the bill details and prepare a draft first.'],
   needsReview: ['డెమో అభ్యర్థనను ముందు సమీక్షించండి.', 'पहले डेमो शिकायत की समीक्षा करें।', 'Review the demo submission first.'],
   refused: ['సరే. కొత్త డెమో అభ్యర్థన పంపలేదు.', 'ठीक है। नई डेमो शिकायत नहीं भेजी गई।', 'Okay. No new demo request was sent.'],
-  demoReceived: ['డెమో సేవ అభ్యర్థనను స్వీకరించింది. డెమో రిఫరెన్స్ తెరపై ఉంది. ప్రభుత్వానికి ఏదీ పంపలేదు.',
-    'डेमो सेवा में शिकायत दर्ज हुई। डेमो नंबर स्क्रीन पर है। सरकार को कुछ नहीं भेजा गया।',
-    'The demo service received the request. The demo reference is on screen. Nothing was sent to the government.'],
+  demoReceived: ['డెమో సేవ అభ్యర్థనను స్వీకరించింది. డెమో రిఫరెన్స్ తెరపై ఉంది. ప్రభుత్వానికి ఏదీ పంపలేదు. తర్వాత చూడాలంటే “కేసు భద్రపరచండి” అనండి.',
+    'डेमो सेवा में शिकायत दर्ज हुई। डेमो नंबर स्क्रीन पर है। सरकार को कुछ नहीं भेजा गया। बाद में देखने के लिए “मामला सहेजें” कहें।',
+    'The demo service received the request. The demo reference is on screen. Nothing was sent to the government. To check it later, say “save my case”.'],
   duplicate: ['ఇదే అభ్యర్థనకు ఉన్న డెమో రిఫరెన్స్ చూపిస్తున్నాను. కొత్తది పంపలేదు.',
     'उसी शिकायत का डेमो नंबर स्क्रीन पर है। नई शिकायत नहीं भेजी गई।',
     'That request already has a demo receipt. The original reference is on screen.'],
@@ -50,7 +50,11 @@ export function applyDemoIntent(dialogue, command, { baseline, analysis, store, 
   if (command === 'status') {
     try {
       const saved = dialogue.demoReceipt && store.status(dialogue.demoReceipt.reference);
-      return say(saved ? 'demoReceived' : 'noReceipt');
+      return saved ? pick(language, [
+        'డెమో సేవలో అభ్యర్థన నమోదైంది. ప్రభుత్వానికి పంపలేదు.',
+        'डेमो में शिकायत दर्ज है। सरकार को नहीं भेजी गई।',
+        'The demo service has your request. Nothing was sent to the government.'
+      ]) : say('noReceipt');
     } catch (error) { return failed(error, 'read'); }
   }
   if (!ready) return say('needsDraft');

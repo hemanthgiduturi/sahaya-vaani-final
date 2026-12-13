@@ -245,6 +245,7 @@ function renderCase() {
 
 function renderDemo() {
   const receipt = lookedUpReceipt || (savedView || view).demoReceipt;
+  $('savedStatus').hidden = !savedReference();
   $('demoButtons').hidden = view.workflow !== 'electricity' || Boolean(savedView);
   $('demoReview').disabled = !view.draft;
   $('demoSend').disabled = !view.demoReview || !view.draft;
@@ -547,6 +548,7 @@ const commands = {
   stop: /^(?:stop|pause|stop listening|ఆపు|ఆపండి|చాలు|रुको|रुकिए|बंद करो)$/iu,
   repeat: /^(?:repeat(?: please)?|say that again|మళ్?ళీ చెప్పండి|మళ్ళీ చెప్పండి|దయచేసి మళ్లీ చెప్పండి|फिर से कहिए|दोहराइए)$/iu,
   camera: /^(?:open (?:the )?camera|(?:scan|show) (?:the |my )?(?:bill|document|notice)|take a photo|బిల్లు చూపిస్తాను|బిల్లు ఫోటో|ఫోటో తీయండి|కెమెరా తెరవండి|నోటీసు చూపిస్తాను|बिल की फ़ोटो|बिल दिखाऊँ|कैमरा खोलें|कैमरा खोलो|फ़?ोटो लें|नोटिस दिखाऊँ)$/iu,
+  savedStatus: /^(?:check (?:my )?saved demo status|భద్రపరచిన డెమో స్థితి|सहेजे गए डेमो की स्थिति)$/iu,
   save: /^(?:save (?:this |my |the )?case|కేసు భద్రపరచండి|मामला सहेजें)$/iu,
   restore: /^(?:resume (?:my |the )?(?:saved )?pension case|పెన్షన్ కేసు కొనసాగించండి|पेंशन मामला फिर शुरू करें)$/iu,
   resume: /^(?:resume|continue|కొనసాగించండి|जारी रखें)$/iu
@@ -571,6 +573,10 @@ async function doTurn(text, signal, { trace, speechEnd } = {}) {
     return;
   }
   // These shortcuts only open a review. Neither can approve storage or resumption.
+  if (commands.savedStatus.test(command)) {
+    checkSavedStatus();
+    return;
+  }
   if (commands.save.test(command) && view.workflow) {
     $('save').click();
     return;
@@ -796,7 +802,7 @@ const guided = cameraDialog({
   fallback: (reason, selection) => offerPhoto(selection.resumeVoice, reason),
   cancelled: () => guide('cancelled')
 });
-$('camera').onclick = () => offerPhoto();
+$('camera').onclick = () => { unlockAudio(); offerPhoto(); };
 $('retryPhoto').onclick = () => offerPhoto(active || canHear());
 $('guidedStart').onclick = () => {
   if (approval?.kind !== 'upload') return;
@@ -922,7 +928,11 @@ $('approve').onclick = () => {
       const result = await mutate('save/approve', { approval: selected.token }, signal);
       localStorage.setItem(savedKey, JSON.stringify(result.saved));
       render();
-      await speak(message('saved'), signal, { cue: true });
+      const next = result.saved.capsule ? 'savedPension' : savedReference() ? 'savedDemo' : null;
+      if (next) {
+        $('reply').textContent = $('drawerReply').textContent = guideCopy(next, language());
+        await guide(next);
+      } else await speak(message('saved'), signal, { cue: true });
     } else if (selected.kind === 'resume-pension') {
       const result = await mutate('pension/resume/approve', { approval: selected.token }, signal);
       savedView = null;
@@ -936,7 +946,10 @@ async function finishDocument(result, selected, signal) {
   if (result.reply) lastReply = result;
   active = selected.resumeVoice && !document.hidden;
   await speak(result.reply || message('documentAdded'), signal, { version: result.version, lang: result.language });
-  if (active && !signal.aborted) await listen(signal);
+  if (active && !signal.aborted) {
+    await new Promise(resolve => setTimeout(resolve, 450));
+    if (!signal.aborted) await listen(signal);
+  }
 }
 
 $('approvalVoice').onclick = () => {
@@ -946,14 +959,22 @@ $('approvalVoice').onclick = () => {
   stopWork();
   run(async signal => {
     $('approvalVoice').disabled = true;
-    $('approvalVoiceHint').textContent = message('listening');
+    $('approvalVoiceHint').textContent = message('ready');
     let result;
     try {
+      // Allow the last syllables of the spoken review to decay before
+      // opening the microphone for an explicit document confirmation.
+      await new Promise(resolve => setTimeout(resolve, 450));
+      signal.throwIfAborted();
+      $('approvalVoiceHint').textContent = message('listening');
       const spoken = await hear(signal);
       signal.throwIfAborted();
       result = spoken.text ? await mutate('document/voice', {
         approval: selected.token, slot: $('billSlot').value, text: spoken.text
       }, signal) : { voiceApproval: 'unclear' };
+    } catch (error) {
+      if (!signal.aborted) $('approvalVoiceHint').textContent = guideCopy(documentCue(), language());
+      throw error;
     } finally { $('approvalVoice').disabled = false; }
     signal.throwIfAborted();
     if (approval !== selected) return;
@@ -996,6 +1017,49 @@ function demoButton(te, hi, en) {
 $('demoReview').onclick = () => demoButton('డెమో అభ్యర్థనను సమీక్షించండి', 'डेमो शिकायत की समीक्षा करें', 'review demo submission');
 $('demoSend').onclick = () => demoButton('డెమో సేవకు పంపండి', 'डेमो सेवा में भेजें', 'submit to demo service');
 $('demoRefuse').onclick = () => demoButton('డెమోకు పంపవద్దు', 'डेमो में मत भेजें', 'cancel demo submission');
+function savedReference() {
+  const saved = readSaved();
+  const reference = saved?.demoReceipt?.reference;
+  return saved?.workflow === 'electricity' && typeof reference === 'string' &&
+    /^DEMO-[A-F0-9]{32}$/.test(reference) ? reference : null;
+}
+
+// Only the approved local snapshot can supply a stored reference. A fresh
+// backend lookup is mandatory even if the saved summary contains a receipt.
+function checkSavedStatus() {
+  if (!session) { $('drawer').close(); return open($('consent')); }
+  const resumeVoice = active;
+  stopWork();
+  run(async signal => {
+    const reference = savedReference();
+    let cue = 'missingDemo';
+    lookupIssue = null;
+    lookedUpReceipt = null;
+    if (reference) {
+      try {
+        const { receipt } = await api('demo/status', { reference }, { signal });
+        if (receipt?.reference === reference && receipt.mode === 'DEMO' && receipt.status === 'RECEIVED_IN_DEMO') {
+          lookedUpReceipt = receipt;
+          cue = 'foundDemo';
+        }
+      } catch (error) {
+        signal.throwIfAborted();
+        lookupIssue = error.demoIssue;
+        if (error.status !== 404) cue = 'failedDemo';
+      }
+    }
+    signal.throwIfAborted();
+    renderDemo();
+    const text = guideCopy(cue, language());
+    $('reply').textContent = $('drawerReply').textContent = $('demoLookupMessage').textContent = text;
+    await guide(cue);
+    if (!signal.aborted && resumeVoice && !document.hidden) {
+      active = true;
+      await listen(signal);
+    }
+  });
+}
+$('savedStatus').onclick = checkSavedStatus;
 $('demoLookup').onsubmit = event => {
   event.preventDefault();
   if (!session) {

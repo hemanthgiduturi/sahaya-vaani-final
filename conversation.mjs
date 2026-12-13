@@ -281,7 +281,12 @@ export async function contextualTurn(input, { text, model, signal, sequence, now
       dialogue.offeredDraft = null;
       if (dialogue.pension) {
         const readback = guidePension('cause', dialogue).text;
-        return finish(dialogue, text, say(language, 'draftReady') + ' ' + readback, 'local');
+        const saveHint = pick(language, [
+          'భద్రపరచాలంటే “కేసు భద్రపరచండి” అనండి.',
+          'सहेजने के लिए “मामला सहेजें” कहें।',
+          'To keep a copy, say “save my case”.'
+        ]);
+        return finish(dialogue, text, [say(language, 'draftReady'), readback, saveHint].join(' '), 'local');
       }
       return finish(dialogue, text, `${say(language, 'draftReady')} ${summary(dialogue)}`, 'local');
     }

@@ -93,6 +93,10 @@ test('reviewed notice drives a scenario-specific checklist, flags mismatches and
   dialogue = acceptDocument(dialogue, document('bank_record', { subjectName: 'Testperson L.', accountState: 'inactive' }));
   assert.equal(dialogueView(dialogue).pension.readiness, 'NEEDS_VERIFICATION');
   assert.match(documentFollowUp(dialogue), /Bank record.*Needs verification/u);
+  const explanation = documentFollowUp(dialogue);
+  assert.match(explanation, /names I read.*differ/);
+  assert.match(explanation, /account is inactive/);
+  assert.doesNotMatch(explanation, /Testperson|Lakshmi/);
   dialogue = acceptDocument(dialogue, document('bank_record', { accountState: 'active' }));
   assert.equal(dialogueView(dialogue).pension.readiness, 'READY');
   documentFollowUp(dialogue);

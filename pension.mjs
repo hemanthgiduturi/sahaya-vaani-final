@@ -131,6 +131,42 @@ export function pensionReadback(document, lang) {
   ])].filter(Boolean).join(' ');
 }
 
+// Explain the first unresolved item using only reviewed document properties.
+function explainCheck(check, journey, lang) {
+  if (!check) return '';
+  const item = label(check.type, lang) + ' — ' + label(check.state, lang) + '.';
+  if (check.type === 'other') return item + ' ' + pick(lang, [
+    'ఏ పత్రం కావాలో కార్యాలయాన్ని అడగండి.', 'कार्यालय से पूछें कि कौन सा कागज़ चाहिए।',
+    'Ask the office which document it means.'
+  ]);
+  const record = journey.supporting[check.type];
+  const issue = [];
+  if (record && journey.notice) {
+    if (record.synthetic !== journey.notice.synthetic) issue.push(pick(lang, [
+      'ఒక పత్రంపై మాత్రమే డెమో గుర్తు ఉంది.', 'सिर्फ़ एक कागज़ पर डेमो का निशान है।',
+      'Only one page was identified as a sample.'
+    ]));
+    if (!record.subject || !journey.notice.subject) issue.push(pick(lang, [
+      'రెండు పత్రాల్లోనూ పేరు స్పష్టంగా ఉందో చూడండి.', 'दोनों पन्नों पर नाम साफ़ है या नहीं जाँचें।',
+      'I couldn’t compare the names. Check that the name is clear on both pages.'
+    ]));
+    else if (record.subject !== journey.notice.subject) issue.push(pick(lang, [
+      'పత్రంలో, నోటీసులో చదివిన పేర్లు వేరుగా ఉన్నాయి.', 'कागज़ और नोटिस में पढ़े गए नाम अलग हैं।',
+      'The names I read on the record and notice differ.'
+    ]));
+    if (record.accountState === 'inactive') issue.push(pick(lang, [
+      'ఈ పత్రంలో ఖాతా పనిచేయడం లేదని ఉంది. బ్యాంకుతో సరిచూసుకోండి.',
+      'रिकॉर्ड में खाता निष्क्रिय है। बैंक से जाँच करें।',
+      'This record says the account is inactive. Check with the bank.'
+    ]));
+  }
+  issue.push(pick(lang, [
+    'సరైన పత్రం ఉంటే “ఫోటో తీయండి” అనండి.', 'सही कागज़ हो तो “कैमरा खोलें” कहें।',
+    'If you have the right page, say “take a photo”.'
+  ]));
+  return [item, ...issue].join(' ');
+}
+
 export function guidePension(topic, dialogue) {
   const { language: lang, pension: journey } = dialogue;
   const assessment = pensionAssessment(journey, dialogue.caseState.fields);
@@ -144,7 +180,7 @@ export function guidePension(topic, dialogue) {
     ? pick(lang, ['కారణం ఇంకా తెలియదు.', 'वजह अभी पता नहीं है।', 'The reason is still unknown.'])
     : pick(lang, ['నోటీసులో ఉన్న కారణం', 'नोटिस में दी वजह', 'The notice lists']) + ' ' + label(assessment.reason, lang) + '.';
   const trouble = assessment.checks.find(check => check.state !== 'READY');
-  const nextDoc = trouble ? label(trouble.type, lang) + ' — ' + label(trouble.state, lang) + '.' : '';
+  const nextDoc = explainCheck(trouble, journey, lang);
   const paperworkReady = assessment.readiness === 'READY' ? pick(lang, [
     'నోటీసులో కోరిన పత్రాలు సిద్ధంగా కనిపిస్తున్నాయి.', 'नोटिस में माँगे गए कागज़ तैयार दिखते हैं।',
     'The paperwork listed on the notice appears ready.'

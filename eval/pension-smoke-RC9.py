@@ -135,6 +135,12 @@ with tempfile.TemporaryDirectory(prefix="sahaya-rc9-browser-") as data:
             expect(page.locator("#fields")).to_contain_text("Bank details verification")
             expect(page.locator("#fields")).to_contain_text("Ready")
             expect(page.locator("#print")).to_be_disabled()
+            open_session()
+            page.locator("#typed").fill("resume my pension case")
+            page.locator("#assist button").click()
+            expect(page.locator("#approvalTitle")).to_contain_text("Resume the saved pension case")
+            page.locator("#reject").click()
+            expect(page.locator("#route")).to_contain_text("No active case")
             page.locator("#erase").click()
             expect(page.locator("#restore")).to_be_disabled()
             assert not errors, errors
