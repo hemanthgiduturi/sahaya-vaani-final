@@ -68,3 +68,10 @@ English is the default interface and opening language, with localized Telugu and
 The founder’s RC9 503, successful extraction and failed DEMO submission reports are recorded in [RC10 validation](RC10_VALIDATION.md). Cloud reproduced the RC9 error with an injected hard-link denial. The handset cause is unconfirmed. RC10 eliminates the hard-link dependency, keeps older receipt lookups compatible, and shows safe failure codes. Conversation and photo extraction have separate model settings and bounded retries.
 
 See the [English walkthrough](RC10_ENGLISH_DEMO.md) and [Galaxy A15 acceptance](RC10_ANDROID_ACCEPTANCE.md). The RC10 handset gates remain open. RC9 remains the rollback at `ebc19b0`.
+
+
+## RC11 finale candidate | 13 December 2026
+
+The founder authorized incremental finale work after the original freeze. RC10 remains available at `5942cb32ce67d6f946d11d6f263fa5d4a76fd096`. Android storage results reported by the founder apply to RC9 and RC10. RC11 adds local guided capture and optional spoken hints across both journeys, separately approved image transfer and review, a saved DEMO lookup shortcut, pension mismatch guidance and Windows compatibility. No new government procedure or official submission was added.
+
+See [installation](RC11_INSTALL.md), [mentor answers and the live checklist](RC11_FINALE.md), [architecture](RC11_ARCHITECTURE.md) and [test evidence](RC11_VALIDATION.md). RC11 still requires real device, provider, accessibility and demonstration acceptance.

@@ -112,3 +112,53 @@ jobs:
         run: docker compose logs --tail 10
       - if: always()
         run: docker compose down
+  source:
+    needs: [windows, regression, compose]
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Stage tracked files only
+        shell: bash
+        run: |
+          mkdir "$RUNNER_TEMP/dist"
+          git archive --format=tar --prefix=sahaya-vaani-rc11/ HEAD | tar -xf - -C "$RUNNER_TEMP/dist"
+          test ! -e "$RUNNER_TEMP/dist/sahaya-vaani-rc11/.env"
+          test ! -e "$RUNNER_TEMP/dist/sahaya-vaani-rc11/node_modules"
+          test ! -e "$RUNNER_TEMP/dist/sahaya-vaani-rc11/.sahaya-vaani-data"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Sahaya_Vaani_RC11
+          path: ${{ runner.temp }}/dist/
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 14
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: Sahaya_Vaani_RC11
+          path: ${{ runner.temp }}/roundtrip
+      - name: Compare extracted artifact with every committed blob
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import hashlib, pathlib, subprocess, os
+          root = pathlib.Path(os.environ['RUNNER_TEMP'], 'roundtrip')
+          assert [x.name for x in root.iterdir()] == ['sahaya-vaani-rc11']
+          app = root / 'sahaya-vaani-rc11'
+          entries = subprocess.check_output(['git','ls-tree','-r','-z','HEAD']).decode().split('\0')
+          expected = {}
+          for line in filter(None, entries):
+              head, path = line.split('\t',1)
+              mode, kind, sha = head.split()
+              assert kind == 'blob' and mode in ('100644','100755')
+              expected[path] = sha
+          actual = {}
+          for path in app.rglob('*'):
+              if path.is_file():
+                  data = path.read_bytes()
+                  actual[path.relative_to(app).as_posix()] = hashlib.sha1(b'blob %d\0' % len(data) + data).hexdigest()
+          assert actual == expected, 'Archive content mismatch'
+          print('Archive verified', len(actual), 'files against', os.environ['GITHUB_SHA'])
+          PY

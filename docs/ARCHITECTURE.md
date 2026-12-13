@@ -1,3 +1,7 @@
+# Current architecture
+
+See the [RC11 implementation and diagrams](RC11_ARCHITECTURE.md) for the two implemented workflows, their safety boundaries and the future service adapter proposal.
+
 # Architecture proposal — inspect existing code before implementing
 Retain Node/Express and browser UI if baseline audit supports it. RC5 package declares Node >=22, express, multer, qrcode. Existing modules: public/app.js, server.mjs, preview.mjs, adapters.mjs, router.mjs, electricity.mjs, engine.mjs, knowledge.json. Do not assume their functionality is complete.
 
