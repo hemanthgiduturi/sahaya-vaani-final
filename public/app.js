@@ -1,3 +1,5 @@
+import { cameraDialog } from './camera-dialog.js';
+import { guideCopy } from './guide-copy.js';
 import { localizeShell, readableValue, translate } from './locale.js';
 import { createDiagnostics, voiceErrorCode } from './diagnostics.js';
 import { captureAudio, captureBrowser, looksLikeEcho, normalizeSpeech, playAudio, speakDevice, unlockAudio, VoiceError } from './voice.js';
@@ -68,7 +70,53 @@ const language = () => view.language || preferredLanguage || 'en-IN';
 const t = key => translate(key, language());
 const valueText = value => readableValue(value, language());
 const message = key => localized[key][language() === 'te-IN' ? 0 : language() === 'hi-IN' ? 1 : 2];
-const open = dialog => { if (!dialog.open) dialog.showModal(); };
+const open = dialog => {
+  if (!dialog.open) dialog.showModal();
+  if (dialog === $('consent')) explainSession();
+};
+
+// Device speech first. Only an already-approved cloud session may synthesize a
+// fixed prompt through Sarvam. This cache contains no citizen utterances.
+let cueController;
+const cueAudio = new Map();
+function hush() {
+  cueController?.abort();
+  cueController = null;
+}
+async function guide(id) {
+  hush();
+  const lang = language();
+  const text = guideCopy(id, lang);
+  if (!text || document.hidden || active) return;
+  const controller = cueController = new AbortController();
+  const { signal } = controller;
+  try {
+    if (await speakDevice(text, lang, signal, false)) return;
+    if (signal.aborted || !session || voiceMode !== 'cloud' || !config.sarvam) return;
+    const key = lang + '/' + id;
+    let audio = cueAudio.get(key);
+    if (!audio) {
+      const result = await api('tts/guide', { cue: id }, { signal: AbortSignal.any([signal, AbortSignal.timeout(6500)]) });
+      signal.throwIfAborted();
+      audio = result.audio;
+      if (!audio) return;
+      if (cueAudio.size >= 10) cueAudio.delete(cueAudio.keys().next().value);
+      cueAudio.set(key, audio);
+    }
+    if (!signal.aborted && !active && !document.hidden) await playAudio(audio, signal);
+  } catch {
+    // Fixed instructions remain displayed and available to screen readers.
+  } finally {
+    if (cueController === controller) cueController = null;
+  }
+}
+function explainSession() {
+  guide(config.sarvam ? 'voiceStart' : 'limitedStart');
+}
+$('readConsent').onclick = explainSession;
+$('consent').addEventListener('cancel', hush);
+try { window.speechSynthesis?.getVoices(); } catch {}
+
 
 function status(state, key) {
   document.body.dataset.state = state;
@@ -298,12 +346,14 @@ function adopt(result) {
 }
 
 function beginWork() {
+  hush();
   current?.abort();
   current = new AbortController();
   return current.signal;
 }
 
 function stopWork({ keepActive = false } = {}) {
+  hush();
   if (!keepActive) active = false;
   const id = session;
   const cancelSequence = pendingSequence;
@@ -486,12 +536,19 @@ async function recover(error, signal) {
   catch { if (signal.aborted) return; }
   status('paused', key);
   if (errorCopy) $('status').textContent = feedback;
+  if (error.service === 'vision' && session && !signal.aborted) {
+    $('retryPhoto').hidden = false;
+    $('status').textContent = feedback + ' ' + guideCopy('retry', language());
+    await guide('retry');
+  }
 }
 
 const commands = {
   stop: /^(?:stop|pause|stop listening|ఆపు|ఆపండి|చాలు|रुको|रुकिए|बंद करो)$/iu,
   repeat: /^(?:repeat(?: please)?|say that again|మళ్?ళీ చెప్పండి|మళ్ళీ చెప్పండి|దయచేసి మళ్లీ చెప్పండి|फिर से कहिए|दोहराइए)$/iu,
-  camera: /^(?:scan (?:the )?bill|show (?:the )?bill|take a photo|బిల్లు చూపిస్తాను|బిల్లు ఫోటో|बिल की फ़ोटो|बिल दिखाऊँ)$/iu,
+  camera: /^(?:open (?:the )?camera|(?:scan|show) (?:the |my )?(?:bill|document|notice)|take a photo|బిల్లు చూపిస్తాను|బిల్లు ఫోటో|ఫోటో తీయండి|కెమెరా తెరవండి|నోటీసు చూపిస్తాను|बिल की फ़ोटो|बिल दिखाऊँ|कैमरा खोलें|कैमरा खोलो|फ़?ोटो लें|नोटिस दिखाऊँ)$/iu,
+  save: /^(?:save (?:this |my |the )?case|కేసు భద్రపరచండి|मामला सहेजें)$/iu,
+  restore: /^(?:resume (?:my |the )?(?:saved )?pension case|పెన్షన్ కేసు కొనసాగించండి|पेंशन मामला फिर शुरू करें)$/iu,
   resume: /^(?:resume|continue|కొనసాగించండి|जारी रखें)$/iu
 };
 
@@ -511,6 +568,15 @@ async function doTurn(text, signal, { trace, speechEnd } = {}) {
   if (commands.camera.test(command)) {
     diagnostics.mark(trace, 'firstAudio', { state: 'skipped' });
     offerPhoto();
+    return;
+  }
+  // These shortcuts only open a review. Neither can approve storage or resumption.
+  if (commands.save.test(command) && view.workflow) {
+    $('save').click();
+    return;
+  }
+  if (commands.restore.test(command) && readSaved()?.capsule && !view.workflow) {
+    $('resumeSavedPension').click();
     return;
   }
   if (commands.resume.test(command)) {
@@ -606,6 +672,7 @@ for (const select of document.querySelectorAll('[data-language-picker]')) {
       preferredLanguage = target;
       try { localStorage.setItem(languageKey, target); } catch {}
       render();
+      if ($('consent').open) explainSession();
       return;
     }
     const resumeVoice = active;
@@ -639,6 +706,7 @@ let starting = false;
 const buttonStart = mode => async () => {
   if (starting) return;
   starting = true;
+  hush();
   if (mode !== 'text') unlockAudio();
   const choices = ['allowCloud', 'allowBrowser', 'allowText'].map($);
   choices.forEach(button => { button.disabled = true; });
@@ -653,7 +721,7 @@ const buttonStart = mode => async () => {
 $('allowCloud').onclick = buttonStart('cloud');
 $('allowBrowser').onclick = buttonStart('browser');
 $('allowText').onclick = buttonStart('text');
-$('decline').onclick = () => $('consent').close();
+$('decline').onclick = () => { hush(); $('consent').close(); };
 $('orb').onclick = () => active && document.body.dataset.state === 'listening' ? stopWork() : resume();
 $('pause').onclick = () => active ? stopWork() : resume();
 $('close').onclick = () => stopWork();
@@ -697,7 +765,9 @@ function requestApproval(kind, label, details, { token = null, slot = false, res
   $('approvalDetails').textContent = t(details);
   $('billPeriod').hidden = !slot;
   $('billSlot').value = '';
-  $('approve').textContent = t(kind === 'upload' ? 'Choose an image' : 'Confirm');
+  $('approve').textContent = t(kind === 'upload' ? 'Choose and send an image' : 'Confirm');
+  $('guidedStart').hidden = kind !== 'upload';
+  $('takePhoto').textContent = t('Phone camera and send');
   $('takePhoto').hidden = kind !== 'upload';
   $('approve').disabled = slot;
   $('approvalVoice').hidden = kind !== 'document' || !(voiceMode === 'browser' || voiceMode === 'cloud' && config.sarvam);
@@ -706,36 +776,64 @@ function requestApproval(kind, label, details, { token = null, slot = false, res
     ? 'Say “confirm the previous bill” or “confirm the current bill”.'
     : 'Say “confirm the document” to save these reviewed details to the active case.');
   open($('approval'));
+  if (kind === 'save' || kind === 'resume-pension') guide(kind === 'save' ? 'save' : 'resume');
 }
 
-function offerPhoto() {
+function offerPhoto(resumeVoice = active, problem = null) {
   if (!session) return open($('consent'));
-  const resumeVoice = active;
   stopWork();
   if (!config.vision || !view.workflow) {
     run(signal => speak(message(config.vision ? 'caseFirst' : 'noVision'), signal, { cue: true }));
     return;
   }
-  requestApproval('upload', 'Send a photo for analysis?',
-    'With your approval, the next photo will be sent to Gemini. Place the page flat in good light, include all corners, and use a synthetic document.',
-    { resumeVoice });
+  const choices = guideCopy('choices', language());
+  requestApproval('upload', 'Add a sample page',
+    problem ? guideCopy(problem, language()) + ' ' + choices : choices, { resumeVoice });
+  guide(problem || 'choices');
 }
-$('camera').onclick = offerPhoto;
+const guided = cameraDialog({
+  $, t, language, guide, hush, send: sendPhoto,
+  fallback: (reason, selection) => offerPhoto(selection.resumeVoice, reason),
+  cancelled: () => guide('cancelled')
+});
+$('camera').onclick = () => offerPhoto();
+$('retryPhoto').onclick = () => offerPhoto(active || canHear());
+$('guidedStart').onclick = () => {
+  if (approval?.kind !== 'upload') return;
+  unlockAudio();
+  const selected = { session, version: view.version, resumeVoice: approval.resumeVoice, guided: true };
+  approval = null;
+  $('approval').close();
+  guided.start(selected);
+};
 $('billSlot').onchange = () => { $('approve').disabled = !$('billPeriod').hidden && !$('billSlot').value; };
 
+function canHear() {
+  return voiceMode === 'browser' || voiceMode === 'cloud' && config.sarvam;
+}
+function documentCue() {
+  return (canHear() ? 'voice' : 'tap') + ($('billPeriod').hidden ? 'Doc' : 'Bill');
+}
 function uploadPhoto(event) {
   const file = event.currentTarget.files[0];
   event.currentTarget.value = '';
   const selection = photoSelection;
   photoSelection = null;
-  if (!file || !selection || selection.session !== session) return;
+  sendPhoto(file, selection);
+}
+
+function sendPhoto(file, selection) {
+  if (!file || !selection || selection.session !== session || selection.version !== view.version) return;
+  $('retryPhoto').hidden = true;
+  status('processing', 'thinking');
   run(async signal => {
     await sync;
     signal.throwIfAborted();
+    if (selection.session !== session || selection.version !== view.version) return;
     const next = ++sequence;
     pendingSequence = next;
     const body = new FormData();
-    body.append('file', file);
+    body.append('file', file, 'document');
     let result;
     try {
       result = await api('vision', body, { signal, headers: {
@@ -757,15 +855,24 @@ function uploadPhoto(event) {
         : result.proposal.summary || result.reply,
       { token: result.approval, slot: !!result.proposal.bill, resumeVoice: selection.resumeVoice });
     if (result.reply) lastReply = result;
-    await speak(result.reply, signal, { version: result.version, lang: result.language });
+    $('retryPhoto').hidden = Boolean(result.approval);
+    await speak(result.reply, signal, { version: result.version, lang: result.language, cue: !!selection.guided });
+    if (signal.aborted) return;
+    if (result.approval) {
+      if (canHear() || selection.guided) await guide(documentCue());
+    } else {
+      $('status').textContent = guideCopy('retry', language());
+      if (canHear() || selection.guided) await guide('retry');
+    }
   });
 }
 for (const picker of [$('photo'), $('photoCapture')]) {
   picker.onchange = uploadPhoto;
-  picker.addEventListener('cancel', () => { photoSelection = null; });
+  picker.addEventListener('cancel', () => { photoSelection = null; guide('cancelled'); });
 }
 function choosePhoto(picker, selection) {
-  photoSelection = { session, resumeVoice: selection.resumeVoice };
+  hush();
+  photoSelection = { session, version: view.version, resumeVoice: selection.resumeVoice };
   picker.click();
 }
 $('takePhoto').onclick = () => {
@@ -786,7 +893,22 @@ $('save').onclick = () => {
   });
 };
 
+$('hearApproval').onclick = () => {
+  const selected = approval;
+  if (!selected) return;
+  unlockAudio();
+  if (selected.kind !== 'document') return guide(({ upload: 'choices', save: 'save', 'resume-pension': 'resume' })[selected.kind]);
+  stopWork();
+  run(async signal => {
+    if (lastReply && lastReply.version === view.version) {
+      await speak(lastReply.reply, signal, { version: lastReply.version, lang: lastReply.language, cue: true });
+    }
+    if (!signal.aborted && approval === selected) await guide(documentCue());
+  });
+};
+
 $('approve').onclick = () => {
+  hush();
   const selected = approval;
   approval = null;
   $('approval').close();
@@ -819,7 +941,7 @@ async function finishDocument(result, selected, signal) {
 
 $('approvalVoice').onclick = () => {
   const selected = approval;
-  if (selected?.kind !== 'document') return;
+  if (selected?.kind !== 'document' || $('approvalVoice').disabled) return;
   unlockAudio();
   stopWork();
   run(async signal => {
@@ -833,6 +955,8 @@ $('approvalVoice').onclick = () => {
         approval: selected.token, slot: $('billSlot').value, text: spoken.text
       }, signal) : { voiceApproval: 'unclear' };
     } finally { $('approvalVoice').disabled = false; }
+    signal.throwIfAborted();
+    if (approval !== selected) return;
     if (result.voiceApproval) {
       if (result.slot) {
         $('billSlot').value = result.slot;
@@ -841,6 +965,7 @@ $('approvalVoice').onclick = () => {
       $('approvalVoiceHint').textContent = t($('billPeriod').hidden
         ? 'Say “confirm the document” to save these reviewed details to the active case.'
         : 'Say “confirm the previous bill” or “confirm the current bill”.');
+      await guide(documentCue());
       return;
     }
     approval = null;
@@ -850,9 +975,12 @@ $('approvalVoice').onclick = () => {
 };
 
 function rejectApproval() {
+  stopWork();
   const selected = approval;
   approval = null;
   $('approval').close();
+  if (selected?.kind === 'document') $('retryPhoto').hidden = false;
+  guide('cancelled');
   if (selected?.token && session) api('approval/reject', { approval: selected.token, version: view.version }).catch(() => {});
 }
 $('reject').onclick = rejectApproval;
@@ -927,6 +1055,9 @@ async function closeSession() {
   lookedUpReceipt = null;
   lookupIssue = null;
   photoSelection = null;
+  guided.close();
+  cueAudio.clear();
+  $('retryPhoto').hidden = true;
   $('demoLookupReference').value = '';
   $('demoLookupMessage').textContent = '';
   view = {};
@@ -970,6 +1101,7 @@ $('print').onclick = () => {
 };
 
 window.addEventListener('offline', () => {
+  guided.close();
   refreshAfterNetwork = Boolean(session);
   stopWork();
   render();
@@ -988,11 +1120,11 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) stopW
 
 $('clearTiming').onclick = () => { diagnostics.clear(); renderDiagnostics(); };
 $('exportTiming').onclick = () => {
-  const bytes = new Blob([JSON.stringify({ release: 'RC10', ...diagnostics.report() }, null, 2)], { type: 'application/json' });
+  const bytes = new Blob([JSON.stringify({ release: 'RC11', ...diagnostics.report() }, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(bytes);
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'Sahaya_Vaani_RC10_voice_timings.json';
+  link.download = 'Sahaya_Vaani_RC11_voice_timings.json';
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
@@ -1041,6 +1173,7 @@ $('auditionUse').onclick = () => {
   run(async signal => {
     await api('session/english-voice', { voice: $('auditionVoice').value }, { signal });
     cachedAudio = null;
+    cueAudio.clear();
     $('auditionStatus').textContent = t('English voice selected for this session.');
   });
 };

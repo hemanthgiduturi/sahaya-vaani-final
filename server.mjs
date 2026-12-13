@@ -1,4 +1,5 @@
 import { defaultLanguage, languageChanged } from './interaction-language.mjs';
+import { guideCopy } from './public/guide-copy.js';
 import { documentVoiceAction } from './document-voice.mjs';
 import { geminiSettings } from './gemini-client.mjs';
 import { createDemoStore, demoIssue } from './demo-store.mjs';
@@ -15,7 +16,7 @@ import express from 'express';
 import multer from 'multer';
 import QRCode from 'qrcode';
 import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { redact } from './engine.mjs';
 import { vision } from './router.mjs';
 import { stt, tts } from './adapters.mjs';
@@ -56,7 +57,7 @@ export function createApp({
 } = {}) {
   const app = express();
   const gemini = geminiSettings(env, 'vision');
-  const configuration = { contextual: !!model, sarvam: !!env.SARVAM_API_KEY, vision: !!gemini.key, release: 'RC10' };
+  const configuration = { contextual: !!model, sarvam: !!env.SARVAM_API_KEY, vision: !!gemini.key, release: 'RC11' };
   let activeUploads = 0;
   let activeProviderCalls = 0;
 
@@ -216,6 +217,23 @@ export function createApp({
     });
   });
 
+  // The only input to instruction synthesis is a fixed cue ID. The session owns the language.
+  app.post('/api/tts/guide', async (req, res) => {
+    if (!req.session.cloud || !configuration.sarvam) deny(403, 'speech_consent_required');
+    const language = req.session.dialogue.language;
+    const id = req.body?.cue;
+    const text = typeof id === 'string' && guideCopy(id, language);
+    if (!text || Object.keys(req.body).length !== 1) deny(400, 'invalid_cue');
+    const signal = AbortSignal.any([capturedSignal(res), req.session.media.signal]);
+    const settings = voiceSettings(env, language);
+    if (language === 'en-IN' && req.session.englishVoice) {
+      const { speaker, model } = req.session.englishVoice;
+      Object.assign(settings, { speaker, model });
+    }
+    await mediaStage(res, signal, () => boundedProvider(textToSpeech)(text,
+      { key: env.SARVAM_API_KEY, language, signal, ...settings }));
+  });
+
   app.post('/api/tts/audition', async (req, res) => {
     if (!req.session.cloud) deny(403, 'speech_consent_required');
     if (!configuration.sarvam) return res.json({ available: false });
@@ -361,7 +379,7 @@ export function createApp({
   });
 
   app.use('/api', (_, res) => res.status(404).json({ error: 'unknown_api' }));
-  app.use(express.static(new URL('./public/', import.meta.url).pathname));
+  app.use(express.static(fileURLToPath(new URL('./public/', import.meta.url))));
   app.use((err, req, res, next) => {
     req.file?.buffer.fill(0);
     if (res.headersSent || res.destroyed) return next(err);
@@ -383,7 +401,7 @@ export function start(env = process.env) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('Invalid port');
   const keyed = !!(env.SARVAM_API_KEY || env.GEMINI_API_KEY);
   if (keyed && !['localhost', '127.0.0.1', '::1'].includes(host)) {
-    throw Error('RC10 keyed testing requires loopback');
+    throw Error('RC11 keyed testing requires loopback');
   }
   const dataDirectory = resolve(env.SAHAYA_DEMO_DIR || './.sahaya-vaani-data');
   const demoStore = createDemoStore(dataDirectory);
@@ -391,10 +409,10 @@ export function start(env = process.env) {
   try { resumeKey = pensionKey(dataDirectory); }
   catch (error) {
     throw Error('Private data directory unavailable (' + demoIssue(error, 'startup').code +
-      '). Set SAHAYA_DEMO_DIR to a writable folder inside private Termux storage.');
+      '). Set SAHAYA_DEMO_DIR to a writable folder in your private user folder.');
   }
   return createApp({ env, demoStore, resumeKey })
-    .listen(port, host, () => console.log(`Sahaya Vaani RC10 ready on ${host}:${port}`));
+    .listen(port, host, () => console.log(`Sahaya Vaani RC11 ready on ${host}:${port}`));
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) start();

@@ -505,9 +505,9 @@ export async function contextualTurn(input, { text, model, signal, sequence, now
     if (g2.vision && !dialogue.offeredCamera && (!bills.previous || !bills.current)) {
       dialogue.offeredCamera = true;
       const upload = pick(dialogue.language, [
-        'రెండు బిల్లులు ఉంటే ఒక్కొక్కటిగా ఫోటో చూపించండి. లేకపోతే మీకు తెలిసిన వివరాలతో కొనసాగుదాం.',
-        'दोनों बिल हों तो एक-एक की फ़ोटो दिखाइए। वरना जो जानकारी पता है, उससे आगे बढ़ते हैं।',
-        'If you have the bills, show me one photo at a time. We can continue with the details you know.'
+        'బిల్లు ఉంటే “ఫోటో తీయండి” అనండి. ఒక్కో బిల్లు చూపించండి. లేకపోతే మీకు తెలిసిన వివరాలు చెప్పండి.',
+        'बिल हो तो बोलिए, “कैमरा खोलें”। एक बार में एक बिल दिखाएँ। वरना जो पता है वह बताइए।',
+        'If you have the bills, say “take a photo” or tap the camera. Show one at a time. Or tell me what you know.'
       ]);
       return finishTurn([upload, field && reply(field)].filter(Boolean).join(' '), true);
     }
@@ -554,14 +554,14 @@ export function documentFollowUp(dialogue) {
     return reviewElectricityCase(dialogue);
   }
   if (caseState.bills.previous) return pick(language, [
-    'గత బిల్లు వివరాలు జోడించాను. ఈ నెల బిల్లు ఉంటే దాని ఫోటో చూపించండి.',
-    'पिछले बिल की जानकारी जोड़ दी है। इस महीने का बिल हो तो उसकी फ़ोटो दिखाइए।',
-    'I’ve added the previous bill. If you have this month’s bill, show me its photo next.'
+    'గత బిల్లు వివరాలు జోడించాను. ఈ నెల బిల్లు ఉంటే “ఫోటో తీయండి” అనండి.',
+    'पिछले बिल की जानकारी जोड़ दी है। इस महीने का बिल हो तो “कैमरा खोलें” कहें।',
+    'I’ve added the previous bill. If you have this month’s bill, say “take a photo” again.'
   ]);
   return pick(language, [
-    'ఈ నెల బిల్లు వివరాలు జోడించాను. గత బిల్లు ఉంటే దాని ఫోటో చూపించండి.',
-    'इस महीने के बिल की जानकारी जोड़ दी है। पिछला बिल हो तो उसकी फ़ोटो दिखाइए।',
-    'I’ve added the current bill. If you have last month’s bill, show me its photo next.'
+    'ఈ నెల బిల్లు వివరాలు జోడించాను. గత బిల్లు ఉంటే “ఫోటో తీయండి” అనండి.',
+    'इस महीने के बिल की जानकारी जोड़ दी है। पिछला बिल हो तो “कैमरा खोलें” कहें।',
+    'I’ve added the current bill. If you have last month’s bill, say “take a photo” again.'
   ]);
 }
 

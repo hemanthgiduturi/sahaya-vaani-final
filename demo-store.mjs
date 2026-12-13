@@ -60,7 +60,10 @@ function readRecord(filename, reference) {
   }
 }
 
-function syncDirectory(path) {
+// Windows rejects opening a directory for fsync on common filesystems.
+// Always flush the receipt file. Never suppress file or POSIX directory failures.
+export function syncDirectory(path, platform = process.platform) {
+  if (platform === 'win32') return;
   const dir = openSync(path, 'r');
   try { fsyncSync(dir); }
   finally { closeSync(dir); }
@@ -125,8 +128,12 @@ export function createDemoStore(directory, { clock = () => new Date(), publish =
         publish(pending, finalPath(reference));
         pending = undefined;
       } catch (error) {
-        if (!['EEXIST', 'ENOTEMPTY'].includes(error.code)) throw error;
+        // Windows can report access denied when another writer already won.
+        // A real permission failure must still fail if there is no matching receipt.
+        const possibleRace = process.platform === 'win32' && ['EPERM', 'EACCES'].includes(error.code);
+        if (!possibleRace && !['EEXIST', 'ENOTEMPTY'].includes(error.code)) throw error;
         const winner = read(reference);
+        if (!winner && possibleRace) throw error;
         if (!winner) throw new DemoStoreError('receipt_corrupt', 'publish');
         checkExisting(winner, request);
         operation = 'sync';

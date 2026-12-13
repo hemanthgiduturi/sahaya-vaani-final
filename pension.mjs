@@ -200,8 +200,8 @@ export function pensionIntake(dialogue, vision) {
   ]);
   if (vision && dialogue.caseState.fields.notice === 'available' && !dialogue.pension.notice && !dialogue.offeredPensionPhoto) {
     dialogue.offeredPensionPhoto = true;
-    return pick(lang, ['నోటీసు ఫోటో చూపిస్తే అందులో ఏముందో చూద్దాం.', 'नोटिस की फ़ोटो दिखाएँ तो उसमें लिखी बात देख सकते हैं।',
-      'If you show me the notice, I can read what it says.']);
+    return pick(lang, ['నోటీసు చదివించడానికి “ఫోటో తీయండి” అనండి లేదా కెమెరా బటన్ నొక్కండి.', 'नोटिस पढ़वाने के लिए “कैमरा खोलें” कहें या कैमरे का बटन दबाएँ।',
+      'To have the notice read aloud, say “take a photo” or tap the camera.']);
   }
   return guidePension('next_steps', dialogue).text;
 }

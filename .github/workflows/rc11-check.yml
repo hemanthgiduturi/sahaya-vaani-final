@@ -35,3 +35,20 @@ jobs:
           for script in browser-smoke-RC6 voice-smoke-RC7 electricity-smoke-RC8 pension-smoke-RC9 language-smoke-RC10 camera-smoke-RC11; do
             if test -f "eval/$script.py"; then python "eval/$script.py"; fi
           done
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: 'RC11 with spaces'
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - working-directory: 'RC11 with spaces'
+        run: npm.cmd ci --ignore-scripts --no-audit --no-fund
+      - working-directory: 'RC11 with spaces'
+        run: node eval/check-demo-storage.mjs
+      - working-directory: 'RC11 with spaces'
+        run: npm.cmd test

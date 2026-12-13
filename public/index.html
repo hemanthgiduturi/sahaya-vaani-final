@@ -17,6 +17,7 @@
       <svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="46" fill="#fffdf8"/><path d="M28 39v22M39 29v42M50 20v60M61 32v36M72 41v18" stroke="#13274b" stroke-width="6" stroke-linecap="round"/></svg>
     </button>
     <div id="reply" aria-live="polite">Hello! How can I help?</div>
+    <button id="retryPhoto" class="action" data-copy hidden>Try another photo</button>
     <div class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
     <p id="status" role="status">Tap once to start</p>
     <div class="controls">
@@ -117,27 +118,42 @@
     </details>
     <p class="small" data-copy>Draft assistance and demo submissions. No official submissions. Use synthetic case details and documents.</p>
   </dialog>
-  <dialog id="consent">
-    <h2 data-copy>Start a session</h2>
+  <dialog id="consent" aria-labelledby="consentHeading">
+    <h2 id="consentHeading" data-copy>Start a session</h2>
     <label class="languageChoice"><span data-copy>Language</span> <select id="consentLanguage" data-language-picker><option value="en-IN" lang="en">English</option><option value="te-IN" lang="te">తెలుగు</option><option value="hi-IN" lang="hi">हिन्दी</option></select></label>
     <p data-copy>Cloud mode sends speech to Sarvam and case text to the configured Gemini service. Photos need separate approval. Saving a copy is optional.</p>
+    <button id="readConsent" data-copy>Hear choices</button>
     <button id="allowCloud" data-copy>Allow cloud session</button>
     <button id="allowBrowser" data-copy>Allow browser voice</button>
     <button id="allowText" data-copy>Use assisted text</button>
     <button id="decline" data-copy>Not now</button>
     <p class="small" data-copy>Browser speech may also use a remote service. This option uses limited local case rules.</p>
   </dialog>
-  <dialog id="approval">
+  <dialog id="guided" aria-labelledby="guidedTitle" aria-describedby="cameraHint">
+    <h2 id="guidedTitle" data-copy>Guided camera</h2>
+    <p id="cameraHint" role="status" aria-atomic="true"></p>
+    <video id="cameraPreview" playsinline muted aria-hidden="true"></video>
+    <img id="selectedFrame" hidden alt="" />
+    <button id="snap" data-copy disabled>Take photo now</button>
+    <button id="sendFrame" hidden data-copy>Send photo to Gemini</button>
+    <button id="retake" hidden data-copy>Retake</button>
+    <button id="cancelCamera" data-copy>Cancel</button>
+    <button id="replayGuide" data-copy>Repeat guidance</button>
+    <button id="quietGuide" data-copy>Mute guidance</button>
+  </dialog>
+  <dialog id="approval" aria-labelledby="approvalTitle" aria-describedby="approvalDetails">
     <h2 id="approvalTitle"></h2>
     <p id="approvalDetails"></p>
     <div id="billPeriod" hidden>
       <label><span data-copy>Bill period</span> <select id="billSlot"><option value="" data-copy>Choose the bill…</option><option value="current" data-copy>Current</option><option value="previous" data-copy>Previous</option></select></label>
     </div>
+    <button id="guidedStart" hidden data-copy>Start guided camera</button>
     <button id="approve">Confirm</button>
     <button id="takePhoto" hidden data-copy>Take a photo</button>
     <p id="approvalVoiceHint" role="status" hidden></p>
     <button id="approvalVoice" hidden data-copy>Confirm by voice</button>
     <button id="reject" data-copy>Cancel</button>
+    <button id="hearApproval" data-copy>Hear instructions again</button>
   </dialog>
   <section id="paper" hidden></section>
   <script type="module" src="/app.js"></script>

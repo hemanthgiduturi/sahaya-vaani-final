@@ -9,7 +9,7 @@ const version = 'sahaya-pension-v1';
 export function pensionKey(directory) {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const filename = join(directory, '.pension-key');
-  try { writeFileSync(filename, randomBytes(32), { flag: 'wx', mode: 0o600 }); }
+  try { writeFileSync(filename, randomBytes(32), { flag: 'wx', mode: 0o600, flush: true }); }
   catch (error) { if (error.code !== 'EEXIST') throw error; }
   const secret = readFileSync(filename);
   if (secret.length !== 32) throw Error('Invalid local pension key');

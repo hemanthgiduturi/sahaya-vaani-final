@@ -25,4 +25,15 @@ body[data-state=speaking] #orb{box-shadow:0 0 0 10px #f2a64b,0 0 0 20px #fffdf8,
 .languageChoice select, #billSlot { font: inherit; min-height: 44px; padding: .35rem .5rem; border: 1px solid #9aaebf; border-radius: .4rem; }
 select:focus-visible { outline: 3px solid #13274b; outline-offset: 3px; }
 .languageChoice + #orb { margin-top: clamp(15px, 5vh, 52px); }
+#guided { width: min(94vw, 30rem); padding: 1rem; }
+#guided h2 { font-size: 1.3rem; margin: 0; }
+#cameraHint { min-height: 3.2em; line-height: 1.45; }
+#guided video, #guided img { width: 100%; max-height: 39dvh; object-fit: contain; background: #13274b; border-radius: .7rem; }
+#guided button, #approval button, #consent button { min-height: 48px; }
+#guidedStart, #snap, #sendFrame, .action { font-weight: 650; background: #12594b; color: white; }
+.action { border-radius: .6rem; min-height: 48px; padding: .7rem; border: 0; }
+#guided button:disabled { opacity: .6; }
+#cancelCamera, #reject, #quietGuide, #replayGuide, #hearApproval, #readConsent {
+  color: #13274b; background: #fff; border: 1px solid #17456d;
+}
 #demoProblem { padding: .5rem; border: 1px solid #97621b; border-radius: .45rem; overflow-wrap: anywhere; }

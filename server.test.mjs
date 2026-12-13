@@ -25,7 +25,7 @@ async function host(t, options) {
 
 test('Express key-free flow owns its case and permits only separately approved local retention', async t => {
   const request = await host(t, { env: {} });
-  assert.deepEqual((await request('config')).data, { contextual: false, sarvam: false, vision: false, release: 'RC10' });
+  assert.deepEqual((await request('config')).data, { contextual: false, sarvam: false, vision: false, release: 'RC11' });
   assert.equal((await request('converse', { text: 'electricity bill' })).status, 401);
   const session = await request('session', { cloud: false });
   assert.equal(session.cache, 'no-store');
@@ -338,3 +338,63 @@ test('English audition choice applies to subsequent speech and explicit language
   assert.equal((await request('tts', { version: 1 }, { id })).status, 200);
   assert.equal(heard[2].speaker, 'kavitha_te_conversation');
 });
+
+test('fixed camera speech uses only a consenting session, its language and a known prompt', async t => {
+  const texts = [];
+  const request = await host(t, { env: { SARVAM_API_KEY: 'fixture' }, textToSpeech: async (text, settings) => {
+    texts.push({ text, language: settings.language });
+    return { available: true, audio: 'fixture' };
+  } });
+  const local = await request('session', { cloud: false });
+  assert.equal((await request('tts/guide', { cue: 'dark' }, { id: local.data.id })).status, 403);
+  const { data: { id } } = await request('session', { cloud: true, language: 'te-IN' });
+  for (const body of [{ cue: 'arbitrary text' }, { cue: 'dark', text: 'override' }, { cue: '__proto__' }]) {
+    assert.equal((await request('tts/guide', body, { id })).status, 400);
+  }
+  assert.equal((await request('tts/guide', { cue: 'dark' }, { id })).status, 200);
+  assert.equal(texts.length, 1);
+  assert.equal(texts[0].language, 'te-IN');
+  assert.match(texts[0].text, /వెలుతురు/);
+  assert.equal((await request('session', undefined, { id })).data.version, 0);
+});
+
+for (const workflow of ['electricity', 'pension']) {
+  test('unreadable replacement and provider failure preserve reviewed ' + workflow + ' evidence', async t => {
+    let calls = 0;
+    const power = workflow === 'electricity';
+    const request = await host(t, { env: { GEMINI_API_KEY: 'fixture' }, model: null, documentVision: async () => {
+      calls++;
+      if (calls === 2) return { available: true, clear: false, document: { type: 'electricity_bill', bill: { amount: 1 } } };
+      if (calls > 2) throw Error('provider failure');
+      return { available: true, clear: true, document: power
+        ? { type: 'electricity_bill', bill: { amount: 2350, provider: 'APEPDCL' } }
+        : { type: 'pension_notice', reason: 'bank_verification', subjectName: 'Sample Person', synthetic: true,
+            action: 'present_documents', office: 'secretariat', required: ['bank_record'] } };
+    } });
+    const { data: { id } } = await request('session', { cloud: false });
+    const first = await request('converse', { version: 0, sequence: 1, text: power ?
+      'My electricity bill went up' : 'My pension stopped. I received a notice.' }, { id });
+    assert.equal(first.data.workflow, workflow);
+    const upload = (version, sequence) => {
+      const body = new FormData();
+      body.append('file', new Blob([Uint8Array.of(255,216,255,0)], { type: 'image/jpeg' }), 'document');
+      return request('vision', body, { id, headers: { 'X-Sahaya-Version': String(version),
+        'X-Sahaya-Sequence': String(sequence), 'X-Sahaya-Consent': 'photo' } });
+    };
+    const read = await upload(1, 2);
+    assert.ok(read.data.approval);
+    const accepted = await request('document/approve', { version: 2, sequence: 3, approval: read.data.approval, slot: 'current' }, { id });
+    assert.equal(accepted.status, 200);
+    const blur = await upload(3, 4);
+    assert.equal(blur.status, 200);
+    assert.equal(blur.data.approval, undefined);
+    assert.equal(blur.data.proposal, undefined);
+    assert.equal((await upload(4, 5)).status, 502);
+    const after = await request('session', undefined, { id });
+    for (const state of [blur.data, after.data]) {
+      assert.deepEqual(state.evidence, accepted.data.evidence);
+      if (power) assert.equal(state.billEvidence.current.amount, 2350);
+      else assert.equal(state.pension.reason, 'bank_verification');
+    }
+  });
+}
