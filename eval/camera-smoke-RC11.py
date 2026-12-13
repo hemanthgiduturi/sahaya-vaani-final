@@ -73,7 +73,11 @@ Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {value: async cons
     if (!stream.active) return;
     c.fillStyle = '#202020';
     c.fillRect(0,0,720,960);
-    if (screenMode !== 'dark') {
+    if (screenMode === 'sample') {
+      const scale = Math.min(590 / sample.naturalWidth, 814 / sample.naturalHeight);
+      const w = Math.round(sample.naturalWidth * scale), h = Math.round(sample.naturalHeight * scale);
+      c.drawImage(sample, (720-w)/2, (960-h)/2, w, h);
+    } else if (screenMode !== 'dark') {
       c.fillStyle = '#f8f8f8';
       c.fillRect(90,96,540,768);
       if (screenMode !== 'blank') {
@@ -148,7 +152,15 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], env=env) as
             click("snap")
             expect(el("sendFrame")).to_be_visible()
             assert page.evaluate("tracksStopped()") and not uploads
-            page.evaluate("screenMode = 'page'")
+            def sample(name):
+                page.evaluate("""async name => {
+                  window.sample = new Image();
+                  sample.src = '/demo/rc9/' + name + '.png';
+                  await sample.decode();
+                  screenMode = 'sample';
+                }""", name)
+
+            sample("electricity-previous")
             click("retake")
             expect(el("sendFrame")).to_be_visible()
             assert page.evaluate("tracksStopped()") and not uploads
@@ -193,7 +205,7 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], env=env) as
             expect(el("route")).to_contain_text("Stopped pension")
             click("hide")
             click("camera")
-            page.evaluate("screenMode = 'page'")
+            sample("pension-notice")
             click("guidedStart")
             expect(el("sendFrame")).to_be_visible()
             click("sendFrame")
@@ -202,7 +214,17 @@ with subprocess.Popen(["node", "--input-type=module", "-e", SERVER], env=env) as
             expect(el("fields")).to_contain_text("Bank details verification", use_inner_text=False)
             assert uploads == ["photo"] * 4
             assert page.evaluate("tracksStopped()")
-            print("PASS: same guided shutter feeds reviewed pension evidence")
+            print("PASS: synthetic electricity and pension sample pages auto-captured on a dark canvas, injected review")
+
+            click("camera")
+            sample("unreadable-record")
+            click("guidedStart")
+            expect(el("snap")).to_be_enabled()
+            page.wait_for_timeout(3000)
+            expect(el("sendFrame")).to_be_hidden()
+            click("cancelCamera")
+            assert page.evaluate("tracksStopped()")
+            print("PASS: unreadable sample stays manual")
 
             for lang, marker in [("te-IN", "వెలుతురు"), ("hi-IN", "रोशनी")]:
                 with page.expect_response(lambda r: r.url.endswith("/api/session/language")):

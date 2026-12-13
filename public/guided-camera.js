@@ -18,8 +18,13 @@ function pageBounds(pixels, w, h, light) {
     for (let n = 0; n < 15; n++) {
       const line = Math.floor(across * (.3 + n * .4 / 14));
       let start = 0, end = size - 1;
-      while (start < size && pixel(start, line) < threshold) start++;
-      while (end >= 0 && pixel(end, line) < threshold) end--;
+      // Reject isolated glints or light lettering in a dark header.
+      const band = (p, step) => {
+        for (let j = 0; j < 5; j++) if (pixel(p + j * step, line) < threshold) return false;
+        return true;
+      };
+      while (start < size - 4 && !band(start, 1)) start++;
+      while (end >= 4 && !band(end, -1)) end--;
       starts.push(start);
       ends.push(end);
     }
@@ -65,7 +70,10 @@ export function measureFrame({ data, width: w, height: h }, previous) {
   const bounds = pageBounds(pixels, w, h, light);
   const [left, right, top, bottom] = bounds || [w * .15, w * .85, h * .15, h * .85].map(Math.floor);
   let samples = 0, detail = 0, laplace = 0, rows = 0, bright = 0;
-  for (let y = top + 4; y < bottom - 4; y++) {
+  // Look for detail in the body. A sharp letterhead or footer alone can
+  // survive a damaged scan whose actual fields are unreadable.
+  const trim = Math.max(4, Math.round((bottom - top) * .19));
+  for (let y = top + trim; y < bottom - trim; y++) {
     let row = 0;
     for (let x = left + 4; x < right - 4; x++) {
       const i = y * w + x;
@@ -87,11 +95,11 @@ export function measureFrame({ data, width: w, height: h }, previous) {
 export function createCaptureGate() {
   let previous, anchor, lastTime, since, count = 0, taken = false;
   let lastCue, lastSpoken = -Infinity, issue, issueSince;
-  return (frame, now) => {
+  return (frame, now, allowAuto = true) => {
     if (taken) return { capture: false };
     const sample = measureFrame(frame, previous);
     previous = sample;
-    let cue = sample.cue;
+    let cue = !allowAuto && sample.cue === 'steady' ? 'manual' : sample.cue;
     if (anchor && sample.bounds?.some((p, i) => Math.abs(p - anchor[i]) > 3)) cue = 'moving';
     if (cue !== 'steady' || now - lastTime > 700) { anchor = null; count = 0; }
     lastTime = now;
@@ -199,9 +207,10 @@ export function createGuidedCamera({ video, onHint, onReady, onCapture, onFailur
             preview.height = height;
           }
           context.drawImage(video, 0, 0, width, height);
-          const result = gate(context.getImageData(0, 0, width, height), now);
+          const canAuto = Math.min(video.videoWidth, video.videoHeight) >= 480;
+          const result = gate(context.getImageData(0, 0, width, height), now, canAuto);
           if (!ready) { ready = true; onReady(); }
-          if (result.capture && Math.min(video.videoWidth, video.videoHeight) >= 480) return capture();
+          if (result.capture) return capture();
           if (result.announce) onHint(result.cue);
         } catch { fail('unavailable'); }
       }, 250);

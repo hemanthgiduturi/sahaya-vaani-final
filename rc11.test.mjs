@@ -65,6 +65,15 @@ test('instability and long pauses reset the exposure window, stable paper trigge
   assert.equal(gate(page, 9250).capture, false);
 });
 
+test('low resolution requires manual capture even with clean edge measurements', () => {
+  const gate = createCaptureGate(), page = sheet();
+  for (let i = 0; i < 14; i++) {
+    const step = gate(page, i * 250, false);
+    assert.equal(step.cue, 'manual');
+    assert.equal(step.capture, false);
+  }
+});
+
 test('slow drift across frames prevents the shutter even when adjacent motion is subtle', () => {
   const gate = createCaptureGate();
   for (let i = 0; i < 15; i++) assert.equal(gate(sheet({ dx: i }), i * 250).capture, false);
