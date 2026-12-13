@@ -39,6 +39,25 @@ jobs:
           for script in browser-smoke-RC6 voice-smoke-RC7 electricity-smoke-RC8 pension-smoke-RC9 language-smoke-RC10 camera-smoke-RC11; do
             python "eval/$script.py"
           done
+      - name: Exercise the documented Bash install in a temporary Linux home
+        run: |
+          set -eo pipefail
+          export npm_config_cache="$(npm config get cache)"
+          export HOME="$RUNNER_TEMP/phone_home"
+          mkdir -p "$HOME/storage/downloads"
+          git archive --format=zip --prefix=sahaya-vaani-rc11/ -o "$HOME/storage/downloads/Sahaya_Vaani_RC11.zip" HEAD
+          python3 - <<'PY'
+          import re, pathlib, subprocess, os
+          blocks = re.findall(r'```bash\n(.*?)```', pathlib.Path('docs/RC11_INSTALL.md').read_text(), re.S)
+          assert len(blocks) == 4
+          for block in blocks:
+              subprocess.run(['bash','-n'], input=block, text=True, check=True)
+          pathlib.Path(os.environ['RUNNER_TEMP'], 'install.sh').write_text('\n'.join(blocks[:2]))
+          PY
+          source "$RUNNER_TEMP/install.sh"
+          test -f public/guided-camera.js
+          test "$PWD" = "$(cat "$HOME/.sahaya-vaani-rc11-app-path")"
+          echo "PASS: Bash install and storage probe in Linux home, start and rollback syntax"
   windows:
     runs-on: windows-latest
     timeout-minutes: 6
@@ -56,6 +75,22 @@ jobs:
         run: node eval/check-demo-storage.mjs
       - working-directory: 'RC11 with spaces'
         run: npm.cmd test
+      - name: Check documented PowerShell commands and install the archived tree
+        working-directory: 'RC11 with spaces'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $downloads = Join-Path $HOME 'Downloads'
+          New-Item -ItemType Directory -Force -Path $downloads | Out-Null
+          $file = Join-Path $downloads 'Sahaya_Vaani_RC11.zip'
+          git archive --format=zip --prefix=sahaya-vaani-rc11/ -o $file HEAD
+          $blocks = [regex]::Matches((Get-Content -Raw 'docs/RC11_INSTALL.md'), '(?s)```powershell\r?\n(.*?)```')
+          if ($blocks.Count -ne 3) { throw 'Missing install instructions' }
+          $scripts = foreach ($block in $blocks) { [scriptblock]::Create($block.Groups[1].Value) }
+          . $scripts[0]
+          . $scripts[1]
+          if (-not (Test-Path -LiteralPath 'public/guided-camera.js')) { throw 'App path not found' }
+          Write-Host 'PASS: PowerShell archive installation and probe on Windows, cloud startup syntax'
   compose:
     runs-on: ubuntu-latest
     timeout-minutes: 6
